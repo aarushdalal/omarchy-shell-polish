@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.11.0] - 2026-12-07
+
+- **Native Rust Lock Screen & Reminder Tools (`omarchy-tools`)**:
+  - Added scrubbed Rust source (`rust/crates/omarchy-core`, `rust/crates/omarchy-tools`) and prebuilt `omarchy-tools-linux-x86_64.tar.gz` asset powering `omarchy-lock-prepare` (`52.8 ms -> 6.7 ms`, **7.9x** faster), `omarchy-lock-gen-aurora`, `omarchy-reminder` (`41.9 ms -> 4.3 ms`, **9.7x** faster), and `daemonos-backup-check` (`114.1 ms -> 16.9 ms`, **6.8x** faster).
+  - Reset `SIGPIPE` to `SIG_DFL` in `omarchy-tools` for clean pipe termination.
+  - Added `install.sh install-rust` helper supporting local Cargo build or prebuilt x86_64 binary installation.
+- **Refined Motion Timing Calibration (`caelestia/services/Motion.qml`)**:
+  - Tightened preset curve durations and intensity multipliers across motion presets (`snappy`..`morph`) for snappier shell transitions without altering UI layout.
+
 ## [1.10.1] - 2026-11-21
 
 - **Frosted Glass Wallpaper Visibility & Opacity Override Calibration (`snippets/looknfeel-glass.lua`, `reference/shared-glass/`)**:

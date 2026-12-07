@@ -32,3 +32,4 @@ Thumbs.db
 reference/background-glass/backup/restore-kit/
 reference/background-glass/backup/backup-records/
 reference/background-glass/backup/*verification.json
+rust/target/
