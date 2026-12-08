@@ -9,7 +9,7 @@ import qs.Commons as OmarchyPalette
 
 Item {
     id: root
-    readonly property string viewRevision: "minimal-stats-live-20261119"
+    readonly property string viewRevision: "minimal-stats-live-20261208"
     property string backgroundPath: ""
     property int backgroundVersion: 0
     property bool fingerprintConfigured: false
@@ -66,21 +66,21 @@ Item {
     onPasswordTextChanged: if (password.text !== passwordText) password.text = passwordText
     Timer { interval: 1000; repeat: true; running: root.presentationVisible; triggeredOnStart: true; onTriggered: root.now = new Date() }
 
-    Rectangle { anchors.fill: parent; color: "transparent" }
+    Rectangle { anchors.fill: parent; color: OmarchyPalette.Color.background; visible: wallpaper.status !== Image.Ready }
     Image {
         id: wallpaper
         anchors.fill: parent
         source: root.loadBackground ? root.fileUrl(root.backgroundPath) : ""
         fillMode: Image.PreserveAspectCrop
-        sourceSize.width: Math.min(1280, Math.max(1, root.width))
+        sourceSize.width: root.width > 0 ? Math.min(1280, Math.round(root.width)) : 1280
         asynchronous: true
-        cache: false
-    }
-    MultiEffect {
-        anchors.fill: parent; source: wallpaper
-        autoPaddingEnabled: false
-        blurEnabled: wallpaper.status === Image.Ready
-        blur: 1; blurMax: 12; blurMultiplier: 1
+        cache: true
+        layer.enabled: status === Image.Ready
+        layer.effect: MultiEffect {
+            autoPaddingEnabled: false
+            blurEnabled: true
+            blur: 1; blurMax: 10; blurMultiplier: 1
+        }
     }
     Rectangle { anchors.fill: parent; color: "transparent" }
     MouseArea {

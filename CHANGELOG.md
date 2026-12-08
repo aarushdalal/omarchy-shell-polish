@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.1] - 2026-12-08
+
+- **Lock Screen Wallpaper Visibility & Symlinked Theme Fix (`reference/modern-lock/`)**:
+  - **Symlinked & External Theme Path Resolution (`resolve-lock-background.sh`)**: Added portable reference resolver (and documented host `Service.qml` fix) supporting symlinked `~/.config/omarchy/themes` directories, `~/.local/share/omarchy`, user wallpaper folders, and mounted storage (`/mnt/*`, `/run/media/*`, `/media/*`) with regular-file, image-extension, and 64 MiB checks.
+  - **Instant Cached Wallpaper & 10px Layer Blur (`LockView.qml`)**: Switched wallpaper blur onto `Image.layer.effect` (`blurMax: 10`), enabled texture caching (`cache: true`), guarded `sourceSize.width` against initial `1px` pre-layout decoding, and added a load-state fallback backdrop (`visible: wallpaper.status !== Image.Ready`) preventing desktop bleed-through during async decode.
+  - **View Revision & Tests**: Bumped `viewRevision` to `minimal-stats-live-20261208` and added regression tests for symlinked wallpaper resolution and `LockView.qml` loading in `tests/test_lock_view_polish.py`.
+
 ## [1.11.0] - 2026-12-07
 
 - **Native Rust Lock Screen & Reminder Tools (`omarchy-tools`)**:

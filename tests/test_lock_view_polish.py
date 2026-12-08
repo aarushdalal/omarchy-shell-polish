@@ -4,7 +4,55 @@ import os, shutil, subprocess, tempfile, unittest
 
 ROOT=Path(__file__).resolve().parents[1]
 SOURCE=ROOT/'reference/modern-lock/LockView.qml'
+RESOLVER=ROOT/'reference/modern-lock/resolve-lock-background.sh'
 RUNNER='/usr/lib/qt6/bin/qmltestrunner'
+
+class BackgroundResolverTests(unittest.TestCase):
+    def test_resolves_symlinked_theme_and_rejects_invalid_targets(self):
+        with tempfile.TemporaryDirectory(prefix='lock-bg-resolve-') as name:
+            root = Path(name)
+            fake_home = root/'home/tester'
+            state_dir = fake_home/'.local/state/omarchy/current'
+            config_dir = fake_home/'.config/omarchy'
+            external_themes = root/'external-storage/omarchy/themes/demo-theme/backgrounds'
+            state_dir.mkdir(parents=True)
+            config_dir.mkdir(parents=True)
+            external_themes.mkdir(parents=True)
+
+            # Minimal valid 1x1 PNG bytes
+            png_bytes = (
+                b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01'
+                b'\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0'
+                b'\x00\x00\x03\x01\x01\x00\xc9\xfe\x92\xef\x00\x00\x00\x00IEND\xaeB`\x82'
+            )
+            bg_img = external_themes/'demo.png'
+            bg_img.write_bytes(png_bytes)
+
+            # Symlink ~/.config/omarchy/themes -> external-storage/omarchy/themes (outside ~/.config)
+            (config_dir/'themes').symlink_to(root/'external-storage/omarchy/themes')
+            current_link = state_dir/'background'
+            current_link.symlink_to(config_dir/'themes/demo-theme/backgrounds/demo.png')
+
+            env = dict(os.environ, HOME=str(fake_home), XDG_STATE_HOME=str(fake_home/'.local/state'), XDG_DATA_HOME=str(fake_home/'.local/share'), XDG_CONFIG_HOME=str(fake_home/'.config'))
+            res = subprocess.run(['bash', str(RESOLVER), str(current_link)], env=env, capture_output=True, text=True, check=True)
+            self.assertEqual(res.stdout, str(bg_img.resolve()))
+
+            # Reject non-image target even inside symlinked theme folder
+            txt_file = external_themes/'notes.txt'
+            txt_file.write_text('not an image')
+            current_link.unlink()
+            current_link.symlink_to(txt_file)
+            res_txt = subprocess.run(['bash', str(RESOLVER), str(current_link)], env=env, capture_output=True, text=True, check=True)
+            self.assertEqual(res_txt.stdout, '')
+
+            # Reject file outside allowed roots / home / symlinked themes
+            outside = root/'outside/secret.png'
+            outside.parent.mkdir(parents=True)
+            outside.write_bytes(png_bytes)
+            current_link.unlink()
+            current_link.symlink_to(outside)
+            res_out = subprocess.run(['bash', str(RESOLVER), str(current_link)], env=env, capture_output=True, text=True, check=True)
+            self.assertEqual(res_out.stdout, '')
 
 @unittest.skipUnless(Path(RUNNER).is_file(), 'Qt Quick Test is required')
 class MinimalLockView(unittest.TestCase):
@@ -51,6 +99,44 @@ Item {
             result=subprocess.run([RUNNER,'-input',str(folder/'tst_lock.qml'),'-import',str(folder)],env=env,capture_output=True,text=True,timeout=15)
             evidence=os.environ.get('DAEMONOS_LOCK_TEST_LOG')
             if evidence:Path(evidence).write_text(result.stdout+result.stderr)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+            self.assertNotIn('TypeError',result.stdout+result.stderr)
+            self.assertNotIn('ReferenceError',result.stdout+result.stderr)
+
+    def test_wallpaper_loads_when_background_enabled(self):
+        with tempfile.TemporaryDirectory(prefix='minimal-lock-bg-') as name:
+            folder=Path(name);shutil.copy2(SOURCE,folder/'LockView.qml')
+            commons=folder/'qs/Commons';commons.mkdir(parents=True)
+            (commons/'qmldir').write_text('module qs.Commons\nsingleton Color 1.0 Color.qml\n')
+            (commons/'Color.qml').write_text('''pragma Singleton
+import QtQuick
+QtObject {property color background:"#0b0c0f";property color foreground:"#dddddf";property var lock:({text:"#dddddf",placeholder:"#99999e",selection:"#606069",border:"#3a3a40",borderActive:"#b4b4bf",borderError:"#b77c7c",textError:"#d7a7a7"})}''')
+            img=folder/'bg.png'
+            img.write_bytes(
+                b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01'
+                b'\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0'
+                b'\x00\x00\x03\x01\x01\x00\xc9\xfe\x92\xef\x00\x00\x00\x00IEND\xaeB`\x82'
+            )
+            qml=f'''import QtQuick
+import QtTest
+Item {{
+ id:host;width:1200;height:760
+ LockView {{id:view;anchors.fill:parent;backgroundPath:"{img}";backgroundVersion:1;loadBackground:true;loadSystemStats:false}}
+ TestCase {{
+  name:"LockWallpaperReady";when:windowShown
+  function test_wallpaper_ready() {{
+   var image=null
+   for(var i=0;i<view.children.length;i++){{if(view.children[i].toString().indexOf("QQuickImage")>=0)image=view.children[i]}}
+   verify(image!==null)
+   tryVerify(function(){{return image.status===Image.Ready}},5000)
+   compare(image.cache,true)
+   compare(image.sourceSize.width,1200)
+  }}
+ }}
+}}'''
+            (folder/'tst_bg.qml').write_text(qml)
+            env=dict(os.environ,QT_QPA_PLATFORM='offscreen',QT_QUICK_BACKEND='software')
+            result=subprocess.run([RUNNER,'-input',str(folder/'tst_bg.qml'),'-import',str(folder)],env=env,capture_output=True,text=True,timeout=15)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
             self.assertNotIn('TypeError',result.stdout+result.stderr)
             self.assertNotIn('ReferenceError',result.stdout+result.stderr)
