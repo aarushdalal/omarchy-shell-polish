@@ -2,6 +2,16 @@
 
 > **Unofficial / Community Refinement**: A curated collection of Hyprland and Omarchy shell configuration snippets for frosted glass aesthetics, floating bar layout, Pixel floating bubble, macOS traffic-light window controls, ergonomic keybinding polish, theme-synchronized early-boot storage unlock, and automated workstation configuration Git snapshots with auto-rollback.
 
+## Showcase (14 December 2026)
+
+[![Latest Omarchy Shell Polish showcase](assets/showcase/desktop-showcase-2026-12-14.gif)](https://aarushdalal.github.io/omarchy-shell-polish/#showcase)
+
+[**▶ Watch Full Showcase (WebM · 1080p 60 FPS)**](https://aarushdalal.github.io/omarchy-shell-polish/#showcase) · [**Play / Stream Raw WebM**](https://aarushdalal.github.io/omarchy-shell-polish/assets/showcase/desktop-showcase-2026-12-14.webm) · [**Recording Breakdown**](docs/SHOWCASE.md)
+
+*3 min 52 sec · 1920×1080 at 60 FPS · Synced soundtrack (`-18 LUFS`)* — Covers the 2-mode Theme Gallery, all 8 Layer-0 GPU theme transition shaders, 6 kinetic motion presets + Omaland editor, Dwindle / Scrolling / Floating modes (`hyprbars`, bubble minimize, snap/resize), EasyEffects 8 + 5.8s fullscreen transparent Cava, full Quickshell widget suite, Screensaver Studio (`System Cockpit`, `Floating Clock`, `Audio Visualizer`), and Modern Lock/Unlock. *(Click the preview or Watch link above to play the WebM directly in the HTML5 player.)*
+
+---
+
 Version 1.11.3 adds the **Workstation Config Git Tree & Auto-Rollback Guard** (`reference/workstation-config-git/`):
 - **Unified Workstation Git Tree (`workstation-git` / `config-git`)**: Mirrors user dotfiles, `~/.config/*`, `~/.local/{bin,share,state}`, theme configs, AI agent configs, readable `/etc` & `/usr/share` configs, `dconf`, and `pacman`/systemd manifests into a private (`chmod 700`) Git tree while filtering out secrets, browser/Electron caches, nested `.git` folders, and binaries.
 - **Real-Time Snapshots & Zero-Idle-Bloat History**: `workstation-config-git-watch.service` (`inotifywait`, 8s debounce) + `workstation-config-git-sync.timer` (15-min full sweep) commit only when tracked config files actually change.
