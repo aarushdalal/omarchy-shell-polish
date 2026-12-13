@@ -60,10 +60,13 @@ class MinimalLockView(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='minimal-lock-view-') as name:
             folder=Path(name);shutil.copy2(SOURCE,folder/'LockView.qml')
             commons=folder/'qs/Commons';commons.mkdir(parents=True)
-            (commons/'qmldir').write_text('module qs.Commons\nsingleton Color 1.0 Color.qml\n')
+            (commons/'qmldir').write_text('module qs.Commons\nsingleton Color 1.0 Color.qml\nsingleton Motion 1.0 Motion.qml\n')
             (commons/'Color.qml').write_text('''pragma Singleton
 import QtQuick
-QtObject {property color background:"#0b0c0f";property color foreground:"#dddddf";property var lock:({text:"#dddddf",placeholder:"#99999e",selection:"#606069",border:"#3a3a40",borderActive:"#b4b4bf",borderError:"#b77c7c",textError:"#d7a7a7"})}''')
+QtObject {property color background:"#0b0c0f";property color foreground:"#dddddf";property color accent:"#509475";property var lock:({text:"#dddddf",placeholder:"#99999e",selection:"#606069",border:"#3a3a40",borderActive:"#b4b4bf",borderError:"#b77c7c",textError:"#d7a7a7"})}''')
+            (commons/'Motion.qml').write_text('''pragma Singleton
+import QtQuick
+QtObject {property bool reducedMotion:false;property int entryDuration:220;property int standard:180;property real entryScaleStart:0.96;property real entryYOffset:12;property string activePreset:"tokyo";property int easeExpressive:Easing.OutBack;property real springOvershoot:1.1}''')
             qml='''import QtQuick
 import QtTest
 Item {
@@ -86,8 +89,8 @@ Item {
    view.inputEnabled=false;verify(field.readOnly);keyClick(Qt.Key_Return);compare(submit.count,1)
    view.inputEnabled=true;view.forcePasswordFocus();tryVerify(function(){return field.activeFocus})
    view.failureMessage="Try again";wait(140);compare(field.background.border.color,Qt.color("#b77c7c"))
-   view.failureMessage="";view.reducedMotion=true;compare(view.presentationProgress,1)
-   view.visible=false;view.visible=true;compare(view.presentationProgress,1);tryVerify(function(){return field.activeFocus})
+   view.failureMessage="";view.reducedMotion=true;compare(view.lockProgress,1)
+   view.visible=false;view.visible=true;compare(view.lockProgress,1);tryVerify(function(){return field.activeFocus})
    host.width=480;host.height=360;wait(30);var p=field.mapToItem(host,0,0)
    verify(p.x>=0 && p.y>=0 && p.x+field.width<=host.width && p.y+field.height<=host.height)
    view.passwordText="";compare(field.text,"")
@@ -107,10 +110,13 @@ Item {
         with tempfile.TemporaryDirectory(prefix='minimal-lock-bg-') as name:
             folder=Path(name);shutil.copy2(SOURCE,folder/'LockView.qml')
             commons=folder/'qs/Commons';commons.mkdir(parents=True)
-            (commons/'qmldir').write_text('module qs.Commons\nsingleton Color 1.0 Color.qml\n')
+            (commons/'qmldir').write_text('module qs.Commons\nsingleton Color 1.0 Color.qml\nsingleton Motion 1.0 Motion.qml\n')
             (commons/'Color.qml').write_text('''pragma Singleton
 import QtQuick
-QtObject {property color background:"#0b0c0f";property color foreground:"#dddddf";property var lock:({text:"#dddddf",placeholder:"#99999e",selection:"#606069",border:"#3a3a40",borderActive:"#b4b4bf",borderError:"#b77c7c",textError:"#d7a7a7"})}''')
+QtObject {property color background:"#0b0c0f";property color foreground:"#dddddf";property color accent:"#509475";property var lock:({text:"#dddddf",placeholder:"#99999e",selection:"#606069",border:"#3a3a40",borderActive:"#b4b4bf",borderError:"#b77c7c",textError:"#d7a7a7"})}''')
+            (commons/'Motion.qml').write_text('''pragma Singleton
+import QtQuick
+QtObject {property bool reducedMotion:false;property int entryDuration:220;property int standard:180;property real entryScaleStart:0.96;property real entryYOffset:12;property string activePreset:"tokyo";property int easeExpressive:Easing.OutBack;property real springOvershoot:1.1}''')
             img=folder/'bg.png'
             img.write_bytes(
                 b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01'
@@ -124,13 +130,18 @@ Item {{
  LockView {{id:view;anchors.fill:parent;backgroundPath:"{img}";backgroundVersion:1;loadBackground:true;loadSystemStats:false}}
  TestCase {{
   name:"LockWallpaperReady";when:windowShown
+  function findImage(item) {{
+   if(!item)return null
+   if(item.toString().indexOf("QQuickImage")>=0)return item
+   for(var i=0;i<item.children.length;i++){{var hit=findImage(item.children[i]);if(hit)return hit}}
+   return null
+  }}
   function test_wallpaper_ready() {{
-   var image=null
-   for(var i=0;i<view.children.length;i++){{if(view.children[i].toString().indexOf("QQuickImage")>=0)image=view.children[i]}}
+   var image=findImage(view)
    verify(image!==null)
    tryVerify(function(){{return image.status===Image.Ready}},5000)
    compare(image.cache,true)
-   compare(image.sourceSize.width,1200)
+   compare(image.sourceSize.width,1280)
   }}
  }}
 }}'''

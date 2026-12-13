@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.12.0] - 2026-12-14
+
+- **Motion-Driven Lock Screen Choreography (`reference/modern-lock/LockView.qml`)**:
+  - Added preset-aware `enterAnim` / `exitAnim` (`lockProgress`, `unlocking`, `unlockedPulse`, `unlockAnimationFinished`), password-error horizontal `shakeAnim`, and animated `MultiEffect` backdrop blur & scale transitions wired to `Motion` with full `effectiveReducedMotion` fallback.
+- **Shared Glass & Fullscreen Ghostty-Cava Polish (`reference/shared-glass/`)**:
+  - Updated `visual-polish.lua` blur calibration (`size = 5`, `passes = 2`), added `fullscreen-opaque` (`fullscreen_state_internal = 2`), `sonora-no-compositor-glass`, `screensaver-no-double-blur`, and frameless companion rules, and expanded layer blur namespace coverage.
+  - Added `ghostty-cava-fullscreen.lua` to drop Ghostty background opacity and hide the cursor while fullscreen `cava` is active, automatically restoring them on focus loss, overlay popups, or shutdown.
+- **Notification & Menu Polish (`plugins/community.notifications/`, `plugins/community.menu/`)**:
+  - Added 15s default critical popup timeout (`criticalPopupDuration`), `remainingLifetime` forwarding, and GPU `transform: Translate` slide animations in `Service.qml` / `NotificationCard.qml`.
+  - Mapped update channel indicators to vector SVG glyphs (`svg:channel-*`) in `MenuModel.js`.
+
 ## [1.11.3] - 2026-12-14
 
 - **Workstation Config Git Tree, Real-Time Snapshots & Live Auto-Rollback Guard (`reference/workstation-config-git/`)**:

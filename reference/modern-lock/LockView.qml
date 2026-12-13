@@ -24,9 +24,17 @@ Item {
     property string timeFormat: "HH:mm"
     property string dateFormat: "dddd, MMMM d"
     property bool reducedMotion: false
+    property bool unlocking: false
+    property bool unlockedPulse: false
     property bool loadSystemStats: true
     property string statsOverride: ""
     readonly property bool presentationVisible: !!(root.visible && root.Window.window && root.Window.window.visible)
+    readonly property bool effectiveReducedMotion: root.reducedMotion || Motion.reducedMotion
+    readonly property int entryDurationMs: effectiveReducedMotion ? 1 : Math.max(180, Math.min(340, Motion.entryDuration))
+    readonly property int exitDurationMs: effectiveReducedMotion ? 1 : Math.max(180, Math.min(280, Motion.standard + 40))
+    readonly property real entryScale: effectiveReducedMotion ? 1.0 : Math.max(0.92, Motion.entryScaleStart)
+    readonly property real entryY: effectiveReducedMotion ? 0 : Math.max(-28, Math.min(28, Motion.entryYOffset))
+    readonly property real entryX: effectiveReducedMotion ? 0 : (Motion.activePreset === "tokyo" ? -14 : Motion.activePreset === "parallax" ? -8 : 0)
     property date now: new Date()
     Loader {
         id: telemetry
@@ -35,19 +43,89 @@ Item {
     }
     property real fieldBackgroundOpacity: 0.72
     property real backgroundScrimOpacity: 0.22
-    property real presentationProgress: 1
+    property real lockProgress: 0.0
+    property real shakeOffset: 0.0
+    readonly property real contentOpacity: Math.max(0.0, Math.min(1.0, (lockProgress - 0.08) / 0.92))
+
     function present() {
-        presentation.stop()
-        if (visible && !reducedMotion) { presentationProgress = 0; presentation.start() }
-        else presentationProgress = 1
+        enterAnim.stop()
+        exitAnim.stop()
+        unlockedPulse = false
+        if (visible && !effectiveReducedMotion) {
+            lockProgress = 0.0
+            enterAnim.start()
+        } else {
+            lockProgress = 1.0
+        }
     }
-    onVisibleChanged: root.present()
-    onReducedMotionChanged: if (reducedMotion) { presentation.stop(); presentationProgress = 1 }
+
+    function startUnlock() {
+        enterAnim.stop()
+        exitAnim.stop()
+        if (effectiveReducedMotion) {
+            lockProgress = 0.0
+            unlockAnimationFinished()
+            return
+        }
+        unlockedPulse = true
+        exitAnim.start()
+    }
+
+    onVisibleChanged: {
+        if (visible && !unlocking) root.present()
+    }
+    onUnlockingChanged: {
+        if (unlocking) root.startUnlock()
+        else if (visible) root.present()
+    }
+    onEffectiveReducedMotionChanged: if (effectiveReducedMotion) {
+        enterAnim.stop()
+        exitAnim.stop()
+        shakeAnim.stop()
+        shakeOffset = 0.0
+        lockProgress = unlocking ? 0.0 : 1.0
+    }
+    onFailureMessageChanged: {
+        if (failureMessage.length > 0 && !effectiveReducedMotion) {
+            shakeAnim.restart()
+        }
+    }
+
     NumberAnimation {
-        id: presentation
-        target: root; property: "presentationProgress"; from: 0; to: 1
-        duration: 160; easing.type: Easing.OutCubic
+        id: enterAnim
+        target: root
+        property: "lockProgress"
+        from: 0.0
+        to: 1.0
+        duration: root.entryDurationMs
+        easing.type: Motion.easeExpressive
+        easing.overshoot: Math.min(1.10, Motion.springOvershoot)
     }
+
+    SequentialAnimation {
+        id: exitAnim
+        PauseAnimation { duration: 40 }
+        NumberAnimation {
+            target: root
+            property: "lockProgress"
+            to: 0.0
+            duration: root.exitDurationMs
+            easing.type: Easing.InOutCubic
+        }
+        ScriptAction {
+            script: root.unlockAnimationFinished()
+        }
+    }
+
+    SequentialAnimation {
+        id: shakeAnim
+        NumberAnimation { target: root; property: "shakeOffset"; to: 12; duration: 35; easing.type: Easing.OutQuad }
+        NumberAnimation { target: root; property: "shakeOffset"; to: -10; duration: 35; easing.type: Easing.OutQuad }
+        NumberAnimation { target: root; property: "shakeOffset"; to: 7; duration: 35; easing.type: Easing.OutQuad }
+        NumberAnimation { target: root; property: "shakeOffset"; to: -4; duration: 35; easing.type: Easing.OutQuad }
+        NumberAnimation { target: root; property: "shakeOffset"; to: 0; duration: 35; easing.type: Easing.OutQuad }
+    }
+
     signal submitPassword(string password)
     signal passwordTextEdited(string password)
     signal clearFailureRequested()
@@ -56,6 +134,7 @@ Item {
     signal shutdownRequested()
     signal rebootRequested()
     signal suspendRequested()
+    signal unlockAnimationFinished()
 
     function fileUrl(path) {
         return path ? "file://" + String(path).split("/").map(encodeURIComponent).join("/") + "?v=" + backgroundVersion : "";
@@ -66,23 +145,39 @@ Item {
     onPasswordTextChanged: if (password.text !== passwordText) password.text = passwordText
     Timer { interval: 1000; repeat: true; running: root.presentationVisible; triggeredOnStart: true; onTriggered: root.now = new Date() }
 
-    Rectangle { anchors.fill: parent; color: OmarchyPalette.Color.background; visible: wallpaper.status !== Image.Ready }
-    Image {
-        id: wallpaper
+    Rectangle {
         anchors.fill: parent
-        source: root.loadBackground ? root.fileUrl(root.backgroundPath) : ""
-        fillMode: Image.PreserveAspectCrop
-        sourceSize.width: root.width > 0 ? Math.min(1280, Math.round(root.width)) : 1280
-        asynchronous: true
-        cache: true
-        layer.enabled: status === Image.Ready
-        layer.effect: MultiEffect {
-            autoPaddingEnabled: false
-            blurEnabled: true
-            blur: 1; blurMax: 10; blurMultiplier: 1
+        color: OmarchyPalette.Color.background
+        visible: wallpaper.status !== Image.Ready
+    }
+    Item {
+        id: wallpaperLayer
+        anchors.fill: parent
+        opacity: 1.0
+        scale: root.effectiveReducedMotion ? 1.0 : (1.015 - 0.015 * root.lockProgress)
+
+        Image {
+            id: wallpaper
+            anchors.fill: parent
+            source: root.loadBackground ? root.fileUrl(root.backgroundPath) : ""
+            fillMode: Image.PreserveAspectCrop
+            sourceSize.width: 1280
+            asynchronous: false
+            cache: true
+            layer.enabled: status === Image.Ready
+            layer.effect: MultiEffect {
+                autoPaddingEnabled: false
+                blurEnabled: true
+                blur: root.lockProgress
+                blurMax: 10
+                blurMultiplier: 1
+            }
         }
     }
-    Rectangle { anchors.fill: parent; color: "transparent" }
+    Rectangle {
+        anchors.fill: parent
+        color: Qt.alpha(OmarchyPalette.Color.background, root.backgroundScrimOpacity * root.lockProgress)
+    }
     MouseArea {
         anchors.fill: parent
         hoverEnabled: root.inputEnabled
@@ -93,8 +188,12 @@ Item {
         width: Math.min(360, root.width - 48)
         anchors.centerIn: parent
         spacing: root.height < 480 ? 14 : 22
-        opacity: 0.90 + root.presentationProgress * 0.10
-        transform: Translate { y: root.reducedMotion ? 0 : (1 - root.presentationProgress) * 5 }
+        opacity: root.contentOpacity
+        scale: root.effectiveReducedMotion ? 1.0 : (root.unlocking ? (1.0 - 0.055 * (1.0 - root.lockProgress)) : (root.entryScale + (1.0 - root.entryScale) * root.lockProgress))
+        transform: Translate {
+            x: (root.unlocking ? 0 : (1.0 - root.lockProgress) * root.entryX) + root.shakeOffset
+            y: root.effectiveReducedMotion ? 0 : (root.unlocking ? ((1.0 - root.lockProgress) * -16) : ((1.0 - root.lockProgress) * root.entryY))
+        }
         Column {
             width: parent.width
             spacing: root.height < 480 ? 6 : 10
@@ -143,8 +242,8 @@ Item {
                 radius: 13
                 color: Qt.alpha(OmarchyPalette.Color.background, Math.max(0, Math.min(1, root.fieldBackgroundOpacity)))
                 border.width: 1
-                border.color: root.failureMessage ? OmarchyPalette.Color.lock.borderError : password.activeFocus ? OmarchyPalette.Color.lock.borderActive : OmarchyPalette.Color.lock.border
-                Behavior on border.color { enabled: root.visible && !root.reducedMotion; ColorAnimation { duration: 120 } }
+                border.color: root.unlockedPulse ? OmarchyPalette.Color.accent : (root.failureMessage ? OmarchyPalette.Color.lock.borderError : password.activeFocus ? OmarchyPalette.Color.lock.borderActive : OmarchyPalette.Color.lock.border)
+                Behavior on border.color { enabled: root.visible && !root.effectiveReducedMotion; ColorAnimation { duration: 120 } }
                 Rectangle {
                     anchors.fill: parent; anchors.margins: 1
                     radius: 12; color: "transparent"; border.width: 1

@@ -19,12 +19,20 @@ function normalizeItem(id, raw) {
   if (id === "root") parent = ""
 
   var kind = value.action ? "action" : (value.target ? "link" : "menu")
+  var channelIcons = {
+    "\u{1F7E2}": "svg:channel-stable",
+    "\u{1F7E1}": "svg:channel-rc",
+    "\u{1F7E0}": "svg:channel-edge",
+    "\u{1F534}": "svg:channel-dev"
+  }
+  var icon = value.icon || ""
+  if (id.indexOf("update.channel.") === 0 && channelIcons[icon]) icon = channelIcons[icon]
 
   return {
     id: id,
     parent: parent,
     kind: kind,
-    icon: value.icon || "",
+    icon: icon,
     iconFont: value.iconFont || "",
     label: value.label || id,
     title: value.title || "",

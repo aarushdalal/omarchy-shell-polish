@@ -5,11 +5,11 @@ hl.config({
   decoration = {
     active_opacity = 0.80,
     inactive_opacity = 0.70,
-    fullscreen_opacity = 0.80,
+    fullscreen_opacity = 1.0,
     blur = {
       enabled = true,
-      size = 7,
-      passes = 3,
+      size = 5,
+      passes = 2,
       new_optimizations = true,
       ignore_opacity = true,
       xray = false,
@@ -90,8 +90,48 @@ hl.window_rule({
   no_blur = false,
 })
 
+-- Frameless companion overlays stay opaque and unblurred
+hl.window_rule({
+  match = { class = "^chatgpt$", initial_title = "^GPT Pet$" },
+  float = true,
+  pin = true,
+  decorate = false,
+  border_size = 0,
+  rounding = 0,
+  no_blur = true,
+  no_shadow = true,
+  no_dim = true,
+  opacity = "1.0 override 1.0 override 1.0 override",
+})
+
+-- Sonora manages its own background opacity and blur toggle
+hl.window_rule({
+  name = "sonora-no-compositor-glass",
+  match = { class = "^(sonora|Sonora)$" },
+  tag = "-default-opacity",
+  no_blur = false,
+  opacity = "1.0 override 1.0 override 1.0 override",
+})
+
+-- Screensaver renders its own lock-screen-matched blurred wallpaper
+hl.window_rule({
+  name = "screensaver-no-double-blur",
+  match = { class = "^org\\.omarchy\\.screensaver$" },
+  tag = "-default-opacity",
+  no_blur = true,
+  opacity = "1.0 override 1.0 override 1.0 override",
+})
+
+-- Keep true-fullscreen windows fully opaque while preserving windowed frosted glass
+hl.window_rule({
+  name = "fullscreen-opaque",
+  match = { fullscreen_state_internal = 2 },
+  no_blur = true,
+  opacity = "1.0 override 1.0 override 1.0 override",
+})
+
 hl.layer_rule({
-  match = { namespace = "^(omarchy-.*|caelestia-.*|quickshell|fuzzel)$" },
+  match = { namespace = "^(omarchy-.*|caelestia-.*|quickshell.*|fuzzel|omafind.*|omaland.*|daemon.*|reprise.*)$" },
   blur = true,
   ignore_alpha = 0.20,
 })
@@ -104,3 +144,6 @@ hl.layer_rule({
 
 -- GTK 4.24 workaround: disable empty background-effect region advertisement
 hl.env("GDK_WAYLAND_DISABLE", "ext_background_effect_manager_v1")
+
+-- Optional: drop Ghostty's background opacity to 0 when fullscreen cava is active
+pcall(require, "hypr.shared.ghostty-cava-fullscreen")

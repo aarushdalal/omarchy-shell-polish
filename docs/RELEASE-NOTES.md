@@ -1,3 +1,13 @@
+# Omarchy Shell Polish 1.12.0
+
+### Lock Screen Motion Choreography, Ghostty-Cava Glass Polish & Notification Refinements
+
+- **Lock Screen Motion Choreography (`reference/modern-lock/LockView.qml`)**: Preset-driven `enterAnim` / `exitAnim` (`lockProgress`, `unlockedPulse`, `unlockAnimationFinished`), error `shakeAnim`, and animated `MultiEffect` blur & scale with `effectiveReducedMotion` support.
+- **Shared Glass & Fullscreen Ghostty-Cava (`reference/shared-glass/`)**: Tuned `visual-polish.lua` (`size = 5, passes = 2`), added `fullscreen-opaque`, `sonora-no-compositor-glass`, and `screensaver-no-double-blur` rules, and added `ghostty-cava-fullscreen.lua` for clean fullscreen `cava` over wallpaper.
+- **Notification & Menu Refinements**: Critical toast 15s timeout + GPU `Translate` slide animations (`community.notifications`) and vector update-channel icons (`community.menu`).
+
+---
+
 # Omarchy Shell Polish 1.11.2
 
 ### Update-Resilient Frosted Boot Unlock & SDDM Wayland HiDPI Scaling

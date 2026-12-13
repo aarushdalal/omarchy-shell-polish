@@ -26,6 +26,7 @@ BorderSurface {
   property int urgency: 1
   property double timestamp: 0
   property int cornerRadius: 0
+  property real remainingLifetime: -1
 
   // System monospace font injected by the container.
   property string fontFamily: ""

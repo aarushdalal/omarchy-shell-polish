@@ -98,12 +98,14 @@ Item {
 
   readonly property int lowPopupDuration: 5000
   readonly property int normalPopupDuration: 8000
+  readonly property int criticalPopupDuration: 15000
   readonly property int maxPopupDuration: 30000
 
   function durationFor(urgency, expireTimeout) {
     switch (urgency) {
     case NotificationUrgency.Critical:
-      return 0
+      var req = requestedDuration(expireTimeout)
+      return req > 0 ? Math.min(maxPopupDuration, Math.max(5000, req)) : criticalPopupDuration
     case NotificationUrgency.Low:
       return Math.min(maxPopupDuration, Math.max(lowPopupDuration, requestedDuration(expireTimeout)))
     default:
@@ -1078,9 +1080,10 @@ Item {
               cornerRadius: service.cornerRadius
               fontFamily: service.shell && service.shell.bar ? service.shell.bar.fontFamily : ""
               glyph: cardSlot.glyph
+              remainingLifetime: cardSlot.lifetime > 0 ? cardSlot.remainingLifetime : -1
 
               opacity: cardSlot.entered && !cardSlot.exiting ? 1.0 : 0.0
-              x: Motion.reducedMotion ? 0 : !cardSlot.entered ? (Motion.activePreset === "bloom" ? 0 : 24 * Polish.MotionAdapter.amplitude) : (cardSlot.exiting ? 28 * Polish.MotionAdapter.amplitude : 0)
+              readonly property real slideOffset: Motion.reducedMotion ? 0 : !cardSlot.entered ? (Motion.activePreset === "bloom" ? 0 : 24 * Polish.MotionAdapter.amplitude) : (cardSlot.exiting ? 28 * Polish.MotionAdapter.amplitude : 0)
               scale: Motion.reducedMotion ? 1 : !cardSlot.entered ? Polish.MotionAdapter.entryScaleStart : (cardSlot.exiting ? 0.97 : 1.0)
               transformOrigin: Item.Right
 
@@ -1091,11 +1094,14 @@ Item {
                 }
               }
 
-              Behavior on x {
-                NumberAnimation {
-                  duration: cardSlot.exiting ? Polish.MotionAdapter.exitDuration : Polish.MotionAdapter.entryDuration
-                  easing.type: cardSlot.exiting ? Easing.InQuad : Motion.easeExpressive
-                  easing.overshoot: cardSlot.exiting ? 1.0 : Motion.springOvershoot
+              transform: Translate {
+                x: card.slideOffset
+                Behavior on x {
+                  NumberAnimation {
+                    duration: cardSlot.exiting ? Polish.MotionAdapter.exitDuration : Polish.MotionAdapter.entryDuration
+                    easing.type: cardSlot.exiting ? Easing.InQuad : Motion.easeExpressive
+                    easing.overshoot: cardSlot.exiting ? 1.0 : Motion.springOvershoot
+                  }
                 }
               }
 
