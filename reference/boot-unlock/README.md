@@ -14,22 +14,33 @@ This module provides a unified **Theme-Adaptive Frosted Monolith** aesthetic and
 
 ## Installation & Setup
 
-1. **Deploy the Plymouth Theme Assets**:
+1. **Deploy the Isolated Plymouth Theme (`omarchy-monolith`)**:
+   Using a dedicated theme directory prevents upstream `omarchy-settings` upgrades from overwriting custom LUKS assets during `pacman` updates.
    ```bash
-   sudo cp -r /usr/share/plymouth/themes/omarchy /usr/share/plymouth/themes/omarchy.bak
-   sudo cp omarchy.script omarchy.script.tpl render_assets.py brand-logo.svg.tpl card.png /usr/share/plymouth/themes/omarchy/
-   sudo chmod 755 /usr/share/plymouth/themes/omarchy/render_assets.py
-   sudo plymouth-set-default-theme omarchy
+   sudo mkdir -p /usr/share/plymouth/themes/omarchy-monolith
+   sudo cp omarchy-monolith.plymouth omarchy.script omarchy.script.tpl render_assets.py brand-logo.svg.tpl card.png \
+     zz-plymouth-restore.conf 85-plymouth-login-restore.hook 99-zz-multienv-wayland.conf \
+     /usr/share/plymouth/themes/omarchy-monolith/
+   sudo chmod 755 /usr/share/plymouth/themes/omarchy-monolith/render_assets.py
+   printf '[Daemon]\nTheme=omarchy-monolith\n' | sudo tee /etc/plymouth/plymouthd.conf
    ```
 
-2. **Install Background Sync Script & Sudoers Permission**:
+2. **Install Update-Resilient Guards (mkinitcpio, Pacman Hook & SDDM Wayland HiDPI)**:
+   ```bash
+   sudo install -Dm644 zz-plymouth-restore.conf /etc/mkinitcpio.conf.d/zz-plymouth-restore.conf
+   sudo install -Dm644 85-plymouth-login-restore.hook /etc/pacman.d/hooks/85-plymouth-login-restore.hook
+   sudo install -Dm644 sddm-hyprland.lua /usr/local/share/multienv/sddm-hyprland.lua
+   sudo install -Dm644 99-zz-multienv-wayland.conf /etc/sddm.conf.d/99-zz-multienv-wayland.conf
+   ```
+
+3. **Install Background Sync Script & Sudoers Permission**:
    ```bash
    sudo cp omarchy-plymouth-sync /usr/local/bin/omarchy-plymouth-sync
    sudo chmod 755 /usr/local/bin/omarchy-plymouth-sync
    echo "$USER ALL=(ALL) NOPASSWD: /usr/local/bin/omarchy-plymouth-sync" | sudo tee /etc/sudoers.d/99-omarchy-plymouth-sync
    ```
 
-3. **Install Theme Hook & SVG Logo Template**:
+4. **Install Theme Hook & SVG Logo Template**:
    ```bash
    mkdir -p ~/.config/omarchy/hooks/theme-set.d ~/.config/omarchy/boot-unlock
    cp brand-logo.svg.tpl ~/.config/omarchy/boot-unlock/brand-logo.svg.tpl
@@ -37,7 +48,7 @@ This module provides a unified **Theme-Adaptive Frosted Monolith** aesthetic and
    chmod 755 ~/.config/omarchy/hooks/theme-set.d/25-sddm-wallpaper-sync.sh
    ```
 
-4. **Run First Sync**:
+5. **Run First Sync**:
    ```bash
    ~/.config/omarchy/hooks/theme-set.d/25-sddm-wallpaper-sync.sh
    ```

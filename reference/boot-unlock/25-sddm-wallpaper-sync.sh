@@ -12,6 +12,7 @@ DEST_COLORS_JS="$DEST_DIR/ThemeColors.js"
 DEST_COLORS_JSON="$DEST_DIR/colors.json"
 DEST_LOGO_SVG="$DEST_DIR/brand-logo.svg"
 LOGO_TPL="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/boot-unlock/brand-logo.svg.tpl"
+SDDM_DEST="/usr/share/sddm/themes/multienv-selector"
 SYNC_ICON="$HOME/.local/share/icons/omarchy-sync.svg"
 
 # Resolve the actual current background image path:
@@ -32,27 +33,12 @@ elif [[ -n "${1:-}" && -f "$HOME/.config/omarchy/themes/$1/colors.toml" ]]; then
   COLORS_TOML="$HOME/.config/omarchy/themes/$1/colors.toml"
 fi
 
-# 1. Update MultiEnv SDDM Wallpaper & Pre-blurred Cache (Instant, Zero Sudo)
-if [[ -n "$CURRENT_BG" && -f "$CURRENT_BG" && -d "$DEST_DIR" ]]; then
-  REAL_SRC="$(readlink -f "$CURRENT_BG" 2>/dev/null || echo "$CURRENT_BG")"
-  REAL_DST="$(readlink -f "$DEST_FILE" 2>/dev/null || echo "$DEST_FILE")"
-  if [[ "$REAL_SRC" != "$REAL_DST" ]]; then
-    cp -L "$CURRENT_BG" "$DEST_FILE"
-    chmod 644 "$DEST_FILE"
-  fi
-
-  if command -v magick >/dev/null 2>&1; then
-    magick "$DEST_FILE" -resize 1920x1080^ -gravity center -extent 1920x1080 -blur 0x20 "$DEST_BLURRED"
-    chmod 644 "$DEST_BLURRED"
-  fi
-fi
-
-# 2. Synchronize Color Palette & SVG Brand Logo from colors.toml
+# 1. Synchronize Color Palette & SVG Brand Logo from colors.toml first (avoids race)
 if [[ -n "$COLORS_TOML" && -f "$COLORS_TOML" ]]; then
-  python3 - "$COLORS_TOML" "$DEST_COLORS_JS" "$DEST_COLORS_JSON" "$LOGO_TPL" "$DEST_LOGO_SVG" <<'PY' 2>/dev/null || true
+  python3 - "$COLORS_TOML" "$DEST_COLORS_JS" "$DEST_COLORS_JSON" "$LOGO_TPL" "$DEST_LOGO_SVG" "$SDDM_DEST/ThemeColors.js" <<'PY' 2>/dev/null || true
 import json, os, sys, tomllib
 
-toml_path, js_out, json_out, logo_tpl, logo_out = sys.argv[1:6]
+toml_path, js_out, json_out, logo_tpl, logo_out, sddm_js = sys.argv[1:7]
 with open(toml_path, "rb") as f:
     c = tomllib.load(f)
 
@@ -73,10 +59,14 @@ palette = {
 }
 
 js_content = f"// Generated from active Omarchy theme colors.toml\n.pragma library\n\nvar palette = {json.dumps(palette, indent=4)};\n"
-os.makedirs(os.path.dirname(js_out), exist_ok=True)
-with open(js_out, "w", encoding="utf-8") as f:
-    f.write(js_content)
-os.chmod(js_out, 0o644)
+for target in (js_out, sddm_js):
+    try:
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "w", encoding="utf-8") as f:
+            f.write(js_content)
+        os.chmod(target, 0o644)
+    except OSError:
+        pass
 
 with open(json_out, "w", encoding="utf-8") as f:
     json.dump(palette, f, indent=2)
@@ -91,25 +81,44 @@ if os.path.isfile(logo_tpl):
 PY
 fi
 
-# 3. Trigger Plymouth Background & Frosted Asset Rebuild with Desktop Notifications
-if [[ -x "/usr/local/bin/omarchy-plymouth-sync" ]]; then
+# 2. Update MultiEnv SDDM Wallpaper, Pre-blurred Cache & Plymouth in background
+if [[ -n "$CURRENT_BG" && -f "$CURRENT_BG" && -d "$DEST_DIR" ]] || [[ -x "/usr/local/bin/omarchy-plymouth-sync" ]]; then
   (
-    ICON_ARG=()
-    if [[ -f "$SYNC_ICON" ]]; then
-      ICON_ARG=(-i "$SYNC_ICON")
+    exec 9>"${XDG_RUNTIME_DIR:-/tmp}/omarchy-sddm-wallpaper-sync.lock"
+    flock 9
+
+    if [[ -n "$CURRENT_BG" && -f "$CURRENT_BG" && -d "$DEST_DIR" ]]; then
+      REAL_SRC="$(readlink -f "$CURRENT_BG" 2>/dev/null || echo "$CURRENT_BG")"
+      REAL_DST="$(readlink -f "$DEST_FILE" 2>/dev/null || echo "$DEST_FILE")"
+      if [[ "$REAL_SRC" != "$REAL_DST" ]]; then
+        cp -L "$CURRENT_BG" "$DEST_FILE"
+        chmod 644 "$DEST_FILE"
+      fi
+
+      if command -v magick >/dev/null 2>&1; then
+        magick "$DEST_FILE" -resize 1920x1080^ -gravity center -extent 1920x1080 -blur 0x20 "$DEST_BLURRED"
+        chmod 644 "$DEST_BLURRED"
+      fi
     fi
 
-    if command -v notify-send >/dev/null 2>&1; then
-      notify-send -a "Omarchy Sync" "${ICON_ARG[@]}" \
-        -h string:x-canonical-private-synchronous:boot-sync \
-        -u low "Syncing Boot and Login Screens" "Updating SDDM greeter and Encrypted Disk unlock backgrounds..."
-    fi
+    if [[ -x "/usr/local/bin/omarchy-plymouth-sync" ]]; then
+      ICON_ARG=()
+      if [[ -f "$SYNC_ICON" ]]; then
+        ICON_ARG=(-i "$SYNC_ICON")
+      fi
 
-    if sudo -n /usr/local/bin/omarchy-plymouth-sync >/dev/null 2>&1; then
       if command -v notify-send >/dev/null 2>&1; then
         notify-send -a "Omarchy Sync" "${ICON_ARG[@]}" \
           -h string:x-canonical-private-synchronous:boot-sync \
-          -u low "Sync Complete" "Encrypted disk unlock and login greeter updated with active theme."
+          -u low "Syncing Boot and Login Screens" "Updating SDDM greeter and Encrypted Disk unlock backgrounds..."
+      fi
+
+      if sudo -n /usr/local/bin/omarchy-plymouth-sync >/dev/null 2>&1; then
+        if command -v notify-send >/dev/null 2>&1; then
+          notify-send -a "Omarchy Sync" "${ICON_ARG[@]}" \
+            -h string:x-canonical-private-synchronous:boot-sync \
+            -u low "Sync Complete" "Encrypted disk unlock and login greeter updated with active theme."
+        fi
       fi
     fi
   ) >/dev/null 2>&1 &

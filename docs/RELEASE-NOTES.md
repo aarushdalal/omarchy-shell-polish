@@ -1,3 +1,14 @@
+# Omarchy Shell Polish 1.11.2
+
+### Update-Resilient Frosted Boot Unlock & SDDM Wayland HiDPI Scaling
+
+Release `1.11.2` hardens `reference/boot-unlock/` against upstream `omarchy` / `omarchy-settings` updates and fixes greeter scaling:
+- **Isolated Plymouth Theme (`omarchy-monolith`)**: Decouples the active theme from `/usr/share/plymouth/themes/omarchy/` so `pacman` package upgrades cannot reset LUKS assets.
+- **Pre-Initramfs `pacman` Hook & `mkinitcpio` Override**: `85-plymouth-login-restore.hook` + `zz-plymouth-restore.conf` run `omarchy-plymouth-sync --no-initramfs` before `90-*` initramfs/UKI rebuilds, restoring `plymouth` hooks and `sddm.service` automatically.
+- **Adaptive SDDM Wayland HiDPI Scaling**: `99-zz-multienv-wayland.conf` / `sddm-hyprland.lua` and `Screen.devicePixelRatio`-aware `SecurePanel.qml` (`px()`) keep the login card properly sized across Wayland and X11 displays.
+
+---
+
 # Omarchy Shell Polish 1.10.0
 
 ### Encrypted Disk Boot Unlock UI & Automated Wallpaper Sync

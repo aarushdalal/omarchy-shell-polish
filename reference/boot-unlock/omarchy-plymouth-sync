@@ -4,51 +4,116 @@
 # ==============================================================================
 set -euo pipefail
 
+NO_INITRAMFS=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --no-initramfs) NO_INITRAMFS=1; shift ;;
+    *) shift ;;
+  esac
+done
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PLYMOUTH_DIR="/usr/share/plymouth/themes/omarchy"
+PLYMOUTH_THEME_NAME="omarchy-monolith"
+PLYMOUTH_PRIMARY="/usr/share/plymouth/themes/${PLYMOUTH_THEME_NAME}"
+PLYMOUTH_MIRROR="/usr/share/plymouth/themes/omarchy"
 SDDM_DEST="/usr/share/sddm/themes/multienv-selector"
 BG_CACHE="/var/cache/multienv/background.png"
 COLORS_JSON="/var/cache/multienv/colors.json"
-RENDERER="$PLYMOUTH_DIR/render_assets.py"
-LOGO_TPL="$PLYMOUTH_DIR/brand-logo.svg.tpl"
-SCRIPT_TPL="$PLYMOUTH_DIR/omarchy.script.tpl"
+COLORS_JS="/var/cache/multienv/ThemeColors.js"
+RENDERER="${PLYMOUTH_PRIMARY}/render_assets.py"
+LOGO_TPL="${PLYMOUTH_PRIMARY}/brand-logo.svg.tpl"
+SCRIPT_TPL="${PLYMOUTH_PRIMARY}/omarchy.script.tpl"
 
-# 1. Sync Active Wallpaper to Plymouth Theme
-if [[ -f "$BG_CACHE" && -d "$PLYMOUTH_DIR" ]]; then
-  chmod 644 "$BG_CACHE"
-  if command -v magick >/dev/null 2>&1; then
-    magick "$BG_CACHE" -resize 1920x1080^ -gravity center -extent 1920x1080 -blur 0x18 "$PLYMOUTH_DIR/background.png"
-    chmod 644 "$PLYMOUTH_DIR/background.png"
+# Fallback to mirror paths if installed directly under /usr/share/plymouth/themes/omarchy
+if [[ ! -f "$RENDERER" && -f "${PLYMOUTH_MIRROR}/render_assets.py" ]]; then
+  RENDERER="${PLYMOUTH_MIRROR}/render_assets.py"
+fi
+if [[ ! -f "$LOGO_TPL" && -f "${PLYMOUTH_MIRROR}/brand-logo.svg.tpl" ]]; then
+  LOGO_TPL="${PLYMOUTH_MIRROR}/brand-logo.svg.tpl"
+fi
+if [[ ! -f "$SCRIPT_TPL" && -f "${PLYMOUTH_MIRROR}/omarchy.script.tpl" ]]; then
+  SCRIPT_TPL="${PLYMOUTH_MIRROR}/omarchy.script.tpl"
+fi
+
+# 0. Self-heal update guards (isolated theme descriptor, mkinitcpio hook override,
+#    Wayland HiDPI SDDM drop-in, and SDDM service preference) if installed.
+if [[ -f "${PLYMOUTH_PRIMARY}/zz-plymouth-restore.conf" ]]; then
+  install -Dm644 "${PLYMOUTH_PRIMARY}/zz-plymouth-restore.conf" /etc/mkinitcpio.conf.d/zz-plymouth-restore.conf
+fi
+if [[ -f "${PLYMOUTH_PRIMARY}/85-plymouth-login-restore.hook" ]]; then
+  install -Dm644 "${PLYMOUTH_PRIMARY}/85-plymouth-login-restore.hook" /etc/pacman.d/hooks/85-plymouth-login-restore.hook
+fi
+if [[ -f "${PLYMOUTH_PRIMARY}/${PLYMOUTH_THEME_NAME}.plymouth" ]]; then
+  mkdir -p /etc/plymouth
+  if [[ ! -f /etc/plymouth/plymouthd.conf ]] || ! grep -q "^Theme=${PLYMOUTH_THEME_NAME}$" /etc/plymouth/plymouthd.conf; then
+    printf '[Daemon]\nTheme=%s\n' "$PLYMOUTH_THEME_NAME" > /etc/plymouth/plymouthd.conf
+  fi
+fi
+if [[ -f "${PLYMOUTH_PRIMARY}/99-zz-multienv-wayland.conf" && -d /etc/sddm.conf.d ]]; then
+  install -Dm644 "${PLYMOUTH_PRIMARY}/99-zz-multienv-wayland.conf" /etc/sddm.conf.d/99-zz-multienv-wayland.conf
+  if command -v systemctl >/dev/null 2>&1; then
+    if systemctl is-enabled --quiet greetd.service 2>/dev/null; then
+      systemctl disable greetd.service >/dev/null 2>&1 || true
+    fi
+    if systemctl list-unit-files sddm.service >/dev/null 2>&1 && ! systemctl is-enabled --quiet sddm.service 2>/dev/null; then
+      systemctl enable --force sddm.service >/dev/null 2>&1 || true
+    fi
   fi
 fi
 
-# 2. Sync SDDM Theme Palette if Present
-if [[ -f "/var/cache/multienv/ThemeColors.js" && -d "$SDDM_DEST" ]]; then
-  cp "/var/cache/multienv/ThemeColors.js" "$SDDM_DEST/ThemeColors.js"
-  chmod 644 "$SDDM_DEST/ThemeColors.js"
+# 1. Sync SDDM Theme Palette if Present
+if [[ -f "$COLORS_JS" && -d "$SDDM_DEST" ]]; then
+  install -Dm644 "$COLORS_JS" "$SDDM_DEST/ThemeColors.js"
 fi
 
-# 3. Render Theme-Adapted Frosted Monolith Assets & Logo from Master SVG + colors.json
-if [[ -f "$RENDERER" && -f "$LOGO_TPL" && -f "$SCRIPT_TPL" && -d "$PLYMOUTH_DIR" ]]; then
-  python3 "$RENDERER" \
-    --colors "$COLORS_JSON" \
-    --logo-tpl "$LOGO_TPL" \
-    --script-tpl "$SCRIPT_TPL" \
-    --out-dir "$PLYMOUTH_DIR" \
-    --bg-image "$PLYMOUTH_DIR/background.png"
-  if [[ -f "$PLYMOUTH_DIR/multienv-monolith.script" ]]; then
-    mv -f "$PLYMOUTH_DIR/multienv-monolith.script" "$PLYMOUTH_DIR/omarchy.script"
+# 2. Render Active Wallpaper & Frosted Monolith Assets to Isolated Primary + Mirror
+render_plymouth_dir() {
+  local target_dir="$1"
+  mkdir -p "$target_dir"
+  if [[ -f "$BG_CACHE" ]]; then
+    chmod 644 "$BG_CACHE"
+    if command -v magick >/dev/null 2>&1; then
+      magick "$BG_CACHE" -resize 1920x1080^ -gravity center -extent 1920x1080 -blur 0x18 "$target_dir/background.png"
+      chmod 644 "$target_dir/background.png"
+    fi
   fi
-  chmod 644 "$PLYMOUTH_DIR"/*.png "$PLYMOUTH_DIR/omarchy.script" 2>/dev/null || true
-elif [[ -f "$SCRIPT_DIR/card.png" && -f "$SCRIPT_DIR/omarchy.script" && -d "$PLYMOUTH_DIR" ]]; then
-  cp "$SCRIPT_DIR/card.png" "$PLYMOUTH_DIR/card.png"
-  cp "$SCRIPT_DIR/omarchy.script" "$PLYMOUTH_DIR/omarchy.script"
-  chmod 644 "$PLYMOUTH_DIR/card.png" "$PLYMOUTH_DIR/omarchy.script"
+  if [[ -f "$RENDERER" && -f "$LOGO_TPL" && -f "$SCRIPT_TPL" ]]; then
+    python3 "$RENDERER" \
+      --colors "$COLORS_JSON" \
+      --logo-tpl "$LOGO_TPL" \
+      --script-tpl "$SCRIPT_TPL" \
+      --out-dir "$target_dir" \
+      --bg-image "$target_dir/background.png"
+    if [[ -f "$target_dir/multienv-monolith.script" ]]; then
+      mv -f "$target_dir/multienv-monolith.script" "$target_dir/omarchy.script"
+    fi
+    chmod 644 "$target_dir"/*.png "$target_dir/omarchy.script" 2>/dev/null || true
+  elif [[ -f "$SCRIPT_DIR/card.png" && -f "$SCRIPT_DIR/omarchy.script" ]]; then
+    cp "$SCRIPT_DIR/card.png" "$target_dir/card.png"
+    cp "$SCRIPT_DIR/omarchy.script" "$target_dir/omarchy.script"
+    chmod 644 "$target_dir/card.png" "$target_dir/omarchy.script"
+  fi
+}
+
+TARGET_PRIMARY="$PLYMOUTH_MIRROR"
+if [[ -f "${PLYMOUTH_PRIMARY}/${PLYMOUTH_THEME_NAME}.plymouth" ]]; then
+  TARGET_PRIMARY="$PLYMOUTH_PRIMARY"
 fi
 
-# 4. Background Rebuild of Initramfs (Non-interactive Limine or fallback)
-if command -v limine-mkinitcpio >/dev/null 2>&1; then
-  nice -n 19 ionice -c 3 limine-mkinitcpio >/var/log/omarchy-plymouth-sync.log 2>&1 || true
-elif command -v mkinitcpio >/dev/null 2>&1; then
-  nice -n 19 ionice -c 3 /usr/bin/mkinitcpio -P >/var/log/omarchy-plymouth-sync.log 2>&1 || true
+render_plymouth_dir "$TARGET_PRIMARY"
+if [[ "$TARGET_PRIMARY" != "$PLYMOUTH_MIRROR" && -d "$PLYMOUTH_MIRROR" ]]; then
+  for asset in background.png bullet.png card.png entry.png lock.png logo.png omarchy.script progress_bar.png progress_box.png pulse_pill.png; do
+    if [[ -f "$TARGET_PRIMARY/$asset" ]]; then
+      install -Dm644 "$TARGET_PRIMARY/$asset" "$PLYMOUTH_MIRROR/$asset"
+    fi
+  done
+fi
+
+# 3. Rebuild Initramfs unless --no-initramfs (e.g. pre-initramfs pacman PostTransaction hook)
+if (( NO_INITRAMFS == 0 )); then
+  if command -v limine-mkinitcpio >/dev/null 2>&1; then
+    nice -n 19 ionice -c 3 limine-mkinitcpio >/var/log/omarchy-plymouth-sync.log 2>&1 || true
+  elif command -v mkinitcpio >/dev/null 2>&1; then
+    nice -n 19 ionice -c 3 /usr/bin/mkinitcpio -P >/var/log/omarchy-plymouth-sync.log 2>&1 || true
+  fi
 fi

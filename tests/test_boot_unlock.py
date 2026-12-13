@@ -11,6 +11,12 @@ class TestBootUnlockModule(unittest.TestCase):
     def test_required_assets_exist(self):
         required_files = [
             "omarchy.script",
+            "omarchy-monolith.plymouth",
+            "zz-plymouth-restore.conf",
+            "85-plymouth-login-restore.hook",
+            "99-zz-multienv-wayland.conf",
+            "sddm-hyprland.lua",
+            "SecurePanel.qml",
             "card.png",
             "omarchy-plymouth-sync",
             "25-sddm-wallpaper-sync.sh",
@@ -21,6 +27,20 @@ class TestBootUnlockModule(unittest.TestCase):
             file_path = BOOT_UNLOCK_DIR / fname
             self.assertTrue(file_path.is_file(), f"Missing required file: {fname}")
             self.assertGreater(file_path.stat().st_size, 0, f"File {fname} is empty")
+
+    def test_update_resilience_and_hidpi_assets(self):
+        hook_text = (BOOT_UNLOCK_DIR / "85-plymouth-login-restore.hook").read_text(encoding="utf-8")
+        self.assertIn("When = PostTransaction", hook_text)
+        self.assertIn("omarchy-plymouth-sync --no-initramfs", hook_text)
+        mk_text = (BOOT_UNLOCK_DIR / "zz-plymouth-restore.conf").read_text(encoding="utf-8")
+        self.assertIn("omarchy-splash", mk_text)
+        self.assertIn("plymouth", mk_text)
+        panel_text = (BOOT_UNLOCK_DIR / "SecurePanel.qml").read_text(encoding="utf-8")
+        self.assertIn("Screen.devicePixelRatio", panel_text)
+        self.assertIn("function px(v)", panel_text)
+        sync_text = (BOOT_UNLOCK_DIR / "omarchy-plymouth-sync").read_text(encoding="utf-8")
+        self.assertIn("--no-initramfs", sync_text)
+        self.assertIn("omarchy-monolith", sync_text)
 
     def test_plymouth_script_structure(self):
         script_path = BOOT_UNLOCK_DIR / "omarchy.script"

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.2] - 2026-12-13
+
+- **Update-Resilient Boot Unlock & SDDM Wayland HiDPI Guards (`reference/boot-unlock/`)**:
+  - Added isolated `omarchy-monolith.plymouth` theme descriptor so upstream `omarchy-settings` upgrades never overwrite LUKS unlock assets inside `/usr/share/plymouth/themes/omarchy/`.
+  - Added `zz-plymouth-restore.conf`, pre-initramfs `pacman` hook `85-plymouth-login-restore.hook` (`--no-initramfs` mode in `omarchy-plymouth-sync`), and `99-zz-multienv-wayland.conf` / `sddm-hyprland.lua` so OS updates preserve the Plymouth LUKS prompt and Wayland HiDPI SDDM greeter.
+  - Updated `SecurePanel.qml` with adaptive `Screen.devicePixelRatio` (`uiScale`/`px()`) scaling and contrast guards, and made `25-sddm-wallpaper-sync.sh` write palette/SVG assets before launching background Plymouth sync.
+
 ## [1.11.1] - 2026-12-08
 
 - **Lock Screen Wallpaper Visibility & Symlinked Theme Fix (`reference/modern-lock/`)**:
