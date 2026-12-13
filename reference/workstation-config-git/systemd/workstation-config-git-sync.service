@@ -1,0 +1,11 @@
+[Unit]
+Description=Workstation Config Git Full Periodic Snapshot (/etc, themes, dconf, packages, user configs)
+After=default.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/workstation-git sync --quiet
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
+Environment=PATH=%h/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/bin

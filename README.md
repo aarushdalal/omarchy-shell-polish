@@ -1,6 +1,11 @@
 # Omarchy Shell Polish (`omarchy-shell-polish`)
 
-> **Unofficial / Community Refinement**: A curated collection of Hyprland and Omarchy shell configuration snippets for frosted glass aesthetics, floating bar layout, Pixel floating bubble, macOS traffic-light window controls, ergonomic keybinding polish, and theme-synchronized early-boot storage unlock.
+> **Unofficial / Community Refinement**: A curated collection of Hyprland and Omarchy shell configuration snippets for frosted glass aesthetics, floating bar layout, Pixel floating bubble, macOS traffic-light window controls, ergonomic keybinding polish, theme-synchronized early-boot storage unlock, and automated workstation configuration Git snapshots with auto-rollback.
+
+Version 1.11.3 adds the **Workstation Config Git Tree & Auto-Rollback Guard** (`reference/workstation-config-git/`):
+- **Unified Workstation Git Tree (`workstation-git` / `config-git`)**: Mirrors user dotfiles, `~/.config/*`, `~/.local/{bin,share,state}`, theme configs, AI agent configs, readable `/etc` & `/usr/share` configs, `dconf`, and `pacman`/systemd manifests into a private (`chmod 700`) Git tree while filtering out secrets, browser/Electron caches, nested `.git` folders, and binaries.
+- **Real-Time Snapshots & Zero-Idle-Bloat History**: `workstation-config-git-watch.service` (`inotifywait`, 8s debounce) + `workstation-config-git-sync.timer` (15-min full sweep) commit only when tracked config files actually change.
+- **Live Validation, Quarantine & Automatic Rollback**: Validates JSON/JSONC/TOML/YAML/Lua/Python/Shell/QML/systemd syntax plus live `hyprctl configerrors` and Quickshell health; quarantines broken edits and automatically reverts to `refs/heads/known-good`, with portable `PreToolUse`/`PostToolUse` AI agent guard hooks.
 
 Version 1.10 adds the **Encrypted Disk Boot Unlock UI & Automated Background Sync** (`reference/boot-unlock/`):
 - **Frosted Monolith Early-Boot Screen**: Centers a frosted glass container (`card.png`) with 26px rounded corners, specular highlight rim, and ambient Gaussian blur (`0x18`) over the active desktop wallpaper for early-boot Linux LUKS encrypted storage unlock.

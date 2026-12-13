@@ -1,0 +1,17 @@
+[Unit]
+Description=Workstation Config Git Real-Time Watcher
+After=default.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/workstation-git watch --debounce 8
+Restart=on-failure
+RestartSec=5s
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
+Environment=PATH=%h/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/bin
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=default.target

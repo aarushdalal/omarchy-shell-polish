@@ -1,0 +1,12 @@
+[Unit]
+Description=Periodic Workstation Config Git Full Snapshot Every 15 Minutes
+
+[Timer]
+OnStartupSec=2min
+OnUnitInactiveSec=15min
+AccuracySec=1min
+Persistent=true
+Unit=workstation-config-git-sync.service
+
+[Install]
+WantedBy=timers.target

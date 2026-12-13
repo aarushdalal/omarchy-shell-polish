@@ -1,0 +1,23 @@
+# Global Git ignore rules for DaemonOS workstation
+*.swp
+*.swo
+*~
+*.tmp
+*.bak
+*.orig
+*.pid
+*.sock
+*.log
+.DS_Store
+Thumbs.db
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+node_modules/
+.direnv/
+# End of global ignore
+# Verified live auto-snapshot

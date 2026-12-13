@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.11.3] - 2026-12-14
+
+- **Workstation Config Git Tree, Real-Time Snapshots & Live Auto-Rollback Guard (`reference/workstation-config-git/`)**:
+  - Added unified workstation configuration Git tree engine (`workstation_git.py`, `workstation-git` / `config-git` CLI, portable `install.sh` with `--dry-run`) mirroring user dotfiles, `~/.config/*`, `~/.local/{bin,share,state}`, theme configs, AI harness configs, readable `/etc`, `/usr/local`, `/usr/share/wayland-sessions`, `dconf` dumps, and `pacman`/systemd manifests with strict secret, cache, nested `.git`, and ELF/media binary exclusions.
+  - Added real-time `inotifywait` watcher (`systemd/workstation-config-git-watch.service`, 8s debounce, zero commits on idle) and 15-minute full sweep timer (`systemd/workstation-config-git-sync.timer`).
+  - Added live config validation (`JSON`, `JSONC`, `TOML`, `YAML`, `Lua`, `Python`, `Bash`/`Fish`, `QML`, `systemd-analyze verify`, `hyprctl configerrors`, Quickshell ping), `refs/heads/known-good` tracking, broken-draft quarantine, and automatic rollback (`workstation-git checkpoint|validate|guard|rollback`).
+  - Added portable AI agent `PreToolUse`/`PostToolUse` guard hooks and policy rules (`agent-hooks/hook-guard-snippet.ts`, `agent-hooks/workstation-config-git-guard.md`), plus regression coverage in `tests/test_workstation_config_git.py`.
+
 ## [1.11.2] - 2026-12-13
 
 - **Update-Resilient Boot Unlock & SDDM Wayland HiDPI Guards (`reference/boot-unlock/`)**:

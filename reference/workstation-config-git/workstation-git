@@ -1,0 +1,3 @@
+#!/bin/sh
+SCRIPT_HOME="${HOME:-/home/user}"
+exec python3 "${WORKSTATION_GIT_LIB:-$SCRIPT_HOME/.local/lib/workstation-git/workstation_git.py}" "$@"
