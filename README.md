@@ -12,6 +12,10 @@
 
 ---
 
+Version 1.12.1 fixes the **Workspace-Mode Auto-Tiling Bug & Floating App Rules** (`reference/shared-glass/`):
+- **Auto-Tiling Fix (`reference/shared-glass/fix-workspace-auto-tiling.sh`)**: Prevents `workspace-modes.lua` (`tile_for_mode`) from forcing rule-floated apps (`omacalc`, `EasyEffects`, previews, file pickers) back to tiled on `window.open` when `helpers.lua` lacks `o.floating_apps`, and adds `o.floating_apps` + `o.has_tag()` tracking.
+- **Shared Floating Rules (`reference/shared-glass/floating-apps.lua`)**: Covers Folio spacebar previews (`folio-preview`), portal and native Open/Save/Location pickers (`folio-chooser`, `xdg-desktop-portal-*`, `hyprland-preview-share-picker`), calculators (`omacalc` & others), `omaview`, `org.gnome.Papers*`, system/auth dialogs, and Omarchy floating utilities across both Omarchy and DaemonOS.
+
 Version 1.11.3 adds the **Workstation Config Git Tree & Auto-Rollback Guard** (`reference/workstation-config-git/`):
 - **Unified Workstation Git Tree (`workstation-git` / `config-git`)**: Mirrors user dotfiles, `~/.config/*`, `~/.local/{bin,share,state}`, theme configs, AI agent configs, readable `/etc` & `/usr/share` configs, `dconf`, and `pacman`/systemd manifests into a private (`chmod 700`) Git tree while filtering out secrets, browser/Electron caches, nested `.git` folders, and binaries.
 - **Real-Time Snapshots & Zero-Idle-Bloat History**: `workstation-config-git-watch.service` (`inotifywait`, 8s debounce) + `workstation-config-git-sync.timer` (15-min full sweep) commit only when tracked config files actually change.

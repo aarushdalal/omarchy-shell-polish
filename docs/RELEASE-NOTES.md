@@ -1,3 +1,12 @@
+# Omarchy Shell Polish 1.12.1
+
+### Auto-Tiling Bug Fix & Complete Floating App / Preview / File-Picker Rules
+
+- **Workspace-Mode Auto-Tiling Bug Fix (`reference/shared-glass/fix-workspace-auto-tiling.sh`)**: Fixes `workspace-modes.lua` (`tile_for_mode`) un-floating rule-based floating apps (`omacalc`, `EasyEffects`, `org.omarchy.about`, etc.) on `window.open` when `helpers.lua` lacks `o.floating_apps`, restricting `tile_for_mode()` to windows claimed by `omarchy-mode-floated` and adding `o.floating_apps` + `o.has_tag()` tracking.
+- **Shared Floating Rules (`reference/shared-glass/floating-apps.lua`)**: Ensures Folio spacebar previews (`folio-preview`), Save/Open/Location pickers (`folio-chooser`, `xdg-desktop-portal-*`, `ch.wysbd.hyprland-preview-share-picker`, native file choosers, `modal = true`), calculators (`omacalc`, `gnome-calculator`, `qalculate-gtk`, `kcalc`, `galculator`), `omaview`, `org.gnome.Papers*`, system/auth prompts, and Omarchy floating tools open floating cleanly in both Omarchy and DaemonOS.
+
+---
+
 # Omarchy Shell Polish 1.12.0
 
 ### Lock Screen Motion Choreography, Ghostty-Cava Glass Polish & Notification Refinements

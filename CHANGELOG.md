@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.12.1] - 2026-12-18
+
+- **Workspace-Mode Auto-Tiling Fix (`reference/shared-glass/fix-workspace-auto-tiling.sh`)**:
+  - Fixed `workspace-modes.lua` (`tile_for_mode`) forcing every newly opened non-modal floating window (including `omacalc`, `EasyEffects`, and `org.omarchy.*` tools) back to tiled when `helpers.lua` lacked `o.floating_apps`, by aligning `tile_for_mode()` to only re-tile windows claimed with `omarchy-mode-floated` and adding `o.floating_apps` + `o.has_tag()` tracking to `helpers.lua`.
+- **Shared Floating App, Preview & File-Picker Rules (`reference/shared-glass/floating-apps.lua`)**:
+  - Added shared Hyprland Lua window rules for Folio spacebar previews (`folio-preview`), XDG Desktop Portal Open/Save/Location/Share pickers (`folio-chooser`, `xdg-desktop-portal-*`, `ch.wysbd.hyprland-preview-share-picker`), native Open/Save/Select Folder dialogs, `modal = true` dialogs, calculators (`omacalc` at native compact size, `gnome-calculator`, `qalculate-gtk`, `kcalc`, `galculator`), `omaview`, `org.gnome.Papers*`, auth/system dialogs (`zenity`, `gcr-prompter`, `pinentry-qt`, `polkit`, `swappy`, `pavucontrol`, `blueman-manager`, `nm-connection-editor`), and upstream Omarchy floating apps (`1Password`, `Bitwarden`, `LocalSend`, `captive-portal`, `Steam` dialogs/Proton games, `Hermes HUD`, `magnitude-desktop`).
+- **Documentation & Regression Coverage**:
+  - Updated `docs/FLOATING-MODE.md`, `reference/shared-glass/README.md`, `docs/RELEASE-NOTES.md`, `README.md`, and `tests/test_floating_mode.py`.
+
 ## [1.12.0] - 2026-12-14
 
 - **Motion-Driven Lock Screen Choreography (`reference/modern-lock/LockView.qml`)**:

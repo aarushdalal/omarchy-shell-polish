@@ -134,3 +134,17 @@ omarchy-restart-shell
 
 ### Step 4: Toggle & Multitask
 Press **`SUPER + L`** to cycle into **Floating Layout**. Minimize any window using the yellow traffic light dot or shortcut; the Pixel bubble will appear in the bottom-right corner. Switch workspaces (<kbd>SUPER</kbd> + <kbd>1</kbd>, <kbd>2</kbd>, etc.) to experience clean, isolated multitasking across floating and tiling desktops!
+
+---
+
+## Troubleshooting: Apps Auto-Tiling Instead of Floating (`v1.12.1`)
+
+If standalone floating utilities, previews, file pickers, or calculators (`omacalc`, Folio spacebar preview `folio-preview`, portal Save/Open dialogs `folio-chooser`, `omaview`, `xdg-desktop-portal-gtk`, etc.) open tiled instead of floating:
+
+1. **Workspace-Mode Auto-Tiling Bug**: If `~/.local/share/omarchy/default/hypr/workspace-modes.lua` runs `tile_for_mode()` with `floating_on_its_own()` while `default/hypr/helpers.lua` lacks `o.floating_apps`, every non-modal window opening on a tiled workspace gets forced back to tiled (`set_floating(window, false)`). Run:
+   ```bash
+   ./reference/shared-glass/fix-workspace-auto-tiling.sh --check
+   ./reference/shared-glass/fix-workspace-auto-tiling.sh --apply
+   ```
+   This updates `tile_for_mode()` to only re-tile windows previously claimed by `omarchy-mode-floated`, and adds `o.floating_apps` + `o.has_tag()` tracking to `helpers.lua`.
+2. **Shared Floating App Rules (`reference/shared-glass/floating-apps.lua`)**: Copy `reference/shared-glass/floating-apps.lua` to `~/.config/hypr/shared/floating-apps.lua` and load `require("hypr.shared.floating-apps")` in both `~/.config/hypr/hyprland.lua` and `~/.config/hypr/daemon-os/hyprland.lua`, then run `hyprctl reload`. This ensures Folio previews, portal & native Open/Save/Location pickers, `omacalc` & calculators, `omaview`, `Papers`, auth prompts, and Omarchy floating tools always float cleanly on launch.

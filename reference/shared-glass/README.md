@@ -8,4 +8,9 @@ shell-materials.toml remains an optional semantic material reference. Merge its 
 
 No compositor FPS, power saving or universal performance improvement is claimed. Session-lock privacy and authentication remain separate; the adjacent modern-lock reference does not change the authentication host.
 
+## Floating App Rules & Auto-Tiling Bug Fix (`v1.12.1`)
+
+- **`floating-apps.lua`**: Copy to `~/.config/hypr/shared/floating-apps.lua` and `require("hypr.shared.floating-apps")` right before `require("hypr.shared.visual-polish")` in both `~/.config/hypr/hyprland.lua` (Omarchy) and `~/.config/hypr/daemon-os/hyprland.lua` (DaemonOS). Restores and extends floating behavior for Folio spacebar previews (`folio-preview`), portal file choosers (`folio-chooser`, `xdg-desktop-portal-*`, `ch.wysbd.hyprland-preview-share-picker`), native Open/Save/Location dialogs, `modal = true` dialogs, calculators (`omacalc`, `gnome-calculator`, `qalculate-gtk`, `kcalc`, `galculator`), `omaview`, `org.gnome.Papers*`, `zenity`/`pinentry-qt`/`gcr-prompter`/`polkit`, and Omarchy/app floating tools (`1Password`, `Bitwarden`, `LocalSend`, `captive-portal`, `Steam` dialogs/Proton games, `Hermes HUD`, `magnitude-desktop`).
+- **`fix-workspace-auto-tiling.sh`**: Resolves an auto-tiling bug when a user-local `~/.local/share/omarchy/default/hypr/` tree mixes an older `helpers.lua` (missing `o.floating_apps`) with a `workspace-modes.lua` whose `tile_for_mode()` calls `floating_on_its_own()` and forces every non-modal floating window back to tiled on `window.open`. Run `./reference/shared-glass/fix-workspace-auto-tiling.sh --check` to inspect or `--apply` to patch `tile_for_mode()` (only re-tiling `omarchy-mode-floated` windows) and add `o.floating_apps` / `o.has_tag()` tracking to `helpers.lua`.
+
 Syntax: https://wiki.hypr.land/configuring/core/rules/window-rules/ and https://wiki.hypr.land/configuring/core/config-options/
