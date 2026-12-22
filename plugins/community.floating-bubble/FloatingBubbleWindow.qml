@@ -62,10 +62,11 @@ PanelWindow {
     window.eventRevision++
   }
 
-  // Watchdog timer to ensure the bubble re-evaluates even if IPC drops an event
+  // Fallback watchdog timer: only polls while minimized windows exist;
+  // normal state updates are driven immediately by Hyprland.onRawEvent and toplevel signals.
   Timer {
-    interval: 1000
-    running: true
+    interval: 5000
+    running: window.minimizedWindows.length > 0
     repeat: true
     onTriggered: {
       Hyprland.refreshToplevels()
