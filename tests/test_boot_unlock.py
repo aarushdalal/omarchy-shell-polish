@@ -41,6 +41,9 @@ class TestBootUnlockModule(unittest.TestCase):
         sync_text = (BOOT_UNLOCK_DIR / "omarchy-plymouth-sync").read_text(encoding="utf-8")
         self.assertIn("--no-initramfs", sync_text)
         self.assertIn("omarchy-monolith", sync_text)
+        self.assertIn("omarchy-boot-rebuild", sync_text)
+        self.assertIn("/etc/mkinitcpio.d/*.preset", sync_text)
+        self.assertIn("omarchy-boot-systemd", hook_text)
 
     def test_plymouth_script_structure(self):
         script_path = BOOT_UNLOCK_DIR / "omarchy.script"

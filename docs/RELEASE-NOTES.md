@@ -1,3 +1,13 @@
+# Omarchy Shell Polish 1.12.2
+
+### `systemd-boot` / `omarchy-boot-rebuild` Boot Unlock Sync Fix
+
+Release `1.12.2` fixes Plymouth LUKS unlock screens staying stuck on the old theme after Omarchy migrated from Limine to `systemd-boot` (`omarchy-boot-systemd`):
+- Calls `/usr/bin/omarchy-boot-rebuild` first in `omarchy-plymouth-sync` (falling back to `limine-mkinitcpio` and preset-guarded `mkinitcpio -P`) and fails loudly on errors instead of swallowing them.
+- Adds `"Boot Sync Failed"` notification in `25-sddm-wallpaper-sync.sh` and `omarchy-boot-systemd` / `systemd-boot-omarchy-signed` triggers in `85-plymouth-login-restore.hook`.
+
+---
+
 # Omarchy Shell Polish 1.12.1
 
 ### Auto-Tiling Bug Fix & Complete Floating App / Preview / File-Picker Rules

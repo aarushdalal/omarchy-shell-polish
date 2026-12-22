@@ -109,11 +109,29 @@ if [[ "$TARGET_PRIMARY" != "$PLYMOUTH_MIRROR" && -d "$PLYMOUTH_MIRROR" ]]; then
   done
 fi
 
-# 3. Rebuild Initramfs unless --no-initramfs (e.g. pre-initramfs pacman PostTransaction hook)
+# 3. Rebuild boot images unless --no-initramfs (e.g. pre-initramfs pacman PostTransaction hook)
 if (( NO_INITRAMFS == 0 )); then
-  if command -v limine-mkinitcpio >/dev/null 2>&1; then
-    nice -n 19 ionice -c 3 limine-mkinitcpio >/var/log/omarchy-plymouth-sync.log 2>&1 || true
-  elif command -v mkinitcpio >/dev/null 2>&1; then
-    nice -n 19 ionice -c 3 /usr/bin/mkinitcpio -P >/var/log/omarchy-plymouth-sync.log 2>&1 || true
+  LOG_FILE="/var/log/omarchy-plymouth-sync.log"
+  if [[ -x /usr/bin/omarchy-boot-rebuild ]]; then
+    if ! nice -n 19 ionice -c 3 /usr/bin/omarchy-boot-rebuild >"$LOG_FILE" 2>&1; then
+      rc=$?
+      echo "[omarchy-plymouth-sync] ERROR: omarchy-boot-rebuild failed (exit $rc). See $LOG_FILE" >&2
+      exit "$rc"
+    fi
+  elif command -v limine-mkinitcpio >/dev/null 2>&1; then
+    if ! nice -n 19 ionice -c 3 limine-mkinitcpio >"$LOG_FILE" 2>&1; then
+      rc=$?
+      echo "[omarchy-plymouth-sync] ERROR: limine-mkinitcpio failed (exit $rc). See $LOG_FILE" >&2
+      exit "$rc"
+    fi
+  elif compgen -G '/etc/mkinitcpio.d/*.preset' >/dev/null 2>&1 && command -v mkinitcpio >/dev/null 2>&1; then
+    if ! nice -n 19 ionice -c 3 /usr/bin/mkinitcpio -P >"$LOG_FILE" 2>&1; then
+      rc=$?
+      echo "[omarchy-plymouth-sync] ERROR: mkinitcpio -P failed (exit $rc). See $LOG_FILE" >&2
+      exit "$rc"
+    fi
+  else
+    echo "[omarchy-plymouth-sync] ERROR: No supported initramfs builder found (omarchy-boot-rebuild, limine-mkinitcpio, or mkinitcpio presets)." | tee "$LOG_FILE" >&2
+    exit 1
   fi
 fi

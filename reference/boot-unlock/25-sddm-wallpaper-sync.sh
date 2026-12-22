@@ -119,6 +119,12 @@ if [[ -n "$CURRENT_BG" && -f "$CURRENT_BG" && -d "$DEST_DIR" ]] || [[ -x "/usr/l
             -h string:x-canonical-private-synchronous:boot-sync \
             -u low "Sync Complete" "Encrypted disk unlock and login greeter updated with active theme."
         fi
+      else
+        if command -v notify-send >/dev/null 2>&1; then
+          notify-send -a "Omarchy Sync" "${ICON_ARG[@]}" \
+            -h string:x-canonical-private-synchronous:boot-sync \
+            -u normal "Boot Sync Failed" "Check /var/log/omarchy-plymouth-sync.log for details."
+        fi
       fi
     fi
   ) >/dev/null 2>&1 &

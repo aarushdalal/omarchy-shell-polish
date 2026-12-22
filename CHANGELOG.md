@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.2] - 2026-12-22
+
+- **`systemd-boot` / `omarchy-boot-rebuild` Support (`reference/boot-unlock/`)**:
+  - Updated `omarchy-plymouth-sync` to run `/usr/bin/omarchy-boot-rebuild` first (supporting Omarchy's `systemd-boot` + Secure Boot publishing pipeline), fall back to `limine-mkinitcpio`, guard `mkinitcpio -P` on `/etc/mkinitcpio.d/*.preset`, and propagate failures (non-zero exit) instead of masking them with `|| true`.
+  - Updated `25-sddm-wallpaper-sync.sh` to emit a `"Boot Sync Failed"` notification if `omarchy-plymouth-sync` returns non-zero.
+  - Added `omarchy-boot-systemd` and `systemd-boot-omarchy-signed` triggers to `85-plymouth-login-restore.hook`.
+
 ## [1.12.1] - 2026-12-18
 
 - **Workspace-Mode Auto-Tiling Fix (`reference/shared-glass/fix-workspace-auto-tiling.sh`)**:
