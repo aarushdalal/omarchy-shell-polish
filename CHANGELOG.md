@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.12.3] - 2026-12-23
+
+- **Async Lock Wallpaper Decode (`reference/modern-lock/LockView.qml`, `tests/test_lock_view_polish.py`)**:
+  - Switched the blurred lock-screen wallpaper `Image` from `asynchronous: false` to `asynchronous: true` so lock/wake transitions never stall the QML main thread during sleep cycles.
+  - Updated `reference/modern-lock/README.md` and added `compare(image.asynchronous, true)` regression coverage in `tests/test_lock_view_polish.py`.
+- **Included Since `v1.12.2` (`4723ed1`)**:
+  - Gated the bubble watchdog timer and removed duplicate `rust/boot-unlock` and Oct 30 showcase video assets.
+
 ## [1.12.2] - 2026-12-22
 
 - **`systemd-boot` / `omarchy-boot-rebuild` Support (`reference/boot-unlock/`)**:
