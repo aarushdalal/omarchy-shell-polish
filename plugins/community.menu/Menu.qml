@@ -196,7 +196,7 @@ Item {
     root.dmenuActive ? Style.space(Math.max(540, root.dmenuWidth)) : Style.space(580),
     panel.width - Style.gapsOut * 2
   )
-  property int visibleRowsHeight: root.dmenuActive ? dmenuRowListHeight(layoutSerial, displayModel.count, filterText) : rowListHeight(layoutSerial, displayModel.count, filterText, searchDivider)
+  property int visibleRowsHeight: root.dmenuActive ? dmenuRowListHeight(layoutSerial, filterText) : rowListHeight(layoutSerial, filterText, searchDivider)
   property int cardHeight: root.dmenuActive
     ? Math.min(contentMargin * 2 + headerHeight + (mode === "input" ? 0 : contentSpacing + visibleRowsHeight) + (mode === "input" ? 0 : footerHeight + Style.space(4)), panel.height - Style.gapsOut * 2)
     : Math.min(contentMargin * 2 + headerHeight + contextDeckHeight + contentSpacing + visibleRowsHeight + footerHeight + Style.space(4), panel.height - Style.gapsOut * 2)
@@ -265,7 +265,7 @@ Item {
     return totals[full - 1] + root.rowSpacing + peek
   }
 
-  function rowListHeight(_serial, _count, _filter, _divider) {
+  function rowListHeight(_serial, _filter, _divider) {
     if (displayModel.count === 0) return root.baseRowHeight
 
     var totals = []
@@ -284,7 +284,7 @@ Item {
     return foldedListHeight(totals, availableRowsHeight())
   }
 
-  function dmenuRowListHeight(_serial, _count, _filter) {
+  function dmenuRowListHeight(_serial, _filter) {
     if (root.mode === "input") return 0
     if (displayModel.count === 0) return root.baseRowHeight
 
@@ -338,7 +338,7 @@ Item {
     root.items = mergedMenu.items
     root.itemOrder = mergedMenu.itemOrder
     root.rowsLoaded = true
-    root.evaluateGuards()
+    root.evaluateGuards(true)
     if (root.opened) {
       root.rebuildDisplay()
       if (!root.dmenuActive) {
@@ -951,14 +951,14 @@ Item {
     selectedIndex = 0
     cursorActive = true
     root.disarmPointer()
-    root.evaluateGuards()
+    root.evaluateGuards(false)
     opened = true
     rebuildDisplay()
     invalidateVolatileProvider(activeMenu)
     loadProviderForMenu(activeMenu)
-    // The shell may start before first-install packages have finished placing
-    // their icons. Refresh here even when the desktop entry list did not change.
-    if (root.appLibrary) root.appLibrary.refreshIcons()
+    // Only rescan icons when opening the Apps menu; AppLibrary already indexes
+    // at startup and debounces live package installs.
+    if (activeMenu === "apps" && root.appLibrary) root.appLibrary.refreshIcons()
 
     Qt.callLater(function() { keyCatcher.forceActiveFocus() })
   }
@@ -1141,8 +1141,24 @@ Item {
   property var whenResults: ({})       // id → true|false (allow visibility)
   property var checkedResults: ({})    // id → true|false (show ✓)
   property bool guardsPending: false
+  property double guardsLastCompletedMs: 0
 
-  function evaluateGuards() {
+  function guardsEqual(a, b) {
+    var keysA = Object.keys(a || {})
+    var keysB = Object.keys(b || {})
+    if (keysA.length !== keysB.length) return false
+    for (var i = 0; i < keysA.length; i++) {
+      var k = keysA[i]
+      if (a[k] !== b[k]) return false
+    }
+    return true
+  }
+
+  function evaluateGuards(force) {
+    var now = Date.now()
+    if (!force && root.guardsLastCompletedMs > 0 && (now - root.guardsLastCompletedMs) < 5000) {
+      return
+    }
     // Process ignores a command change while it is running, and `collected`
     // belongs to the run in flight, so a second evaluation cannot overwrite
     // the first: it would throw away the lines already read and never start.
@@ -1159,6 +1175,7 @@ Item {
     if (!script) {
       root.whenResults = ({})
       root.checkedResults = ({})
+      root.guardsLastCompletedMs = now
       return
     }
     guardProc.collected = ""
@@ -1178,7 +1195,7 @@ Item {
       // Keep the last complete set rather than let a half-read one through.
       // A signal leaves the exit code at 0, so the status is what tells us.
       if (exitCode !== 0 || exitStatus !== 0) {
-        if (root.guardsPending) Qt.callLater(function() { root.evaluateGuards() })
+        if (root.guardsPending) Qt.callLater(function() { root.evaluateGuards(true) })
         return
       }
 
@@ -1199,12 +1216,14 @@ Item {
         if (tag === "w") nextWhen[id] = value
         else if (tag === "c") nextChecked[id] = value
       }
+      var changed = !root.guardsEqual(root.whenResults, nextWhen) || !root.guardsEqual(root.checkedResults, nextChecked)
       root.whenResults = nextWhen
       root.checkedResults = nextChecked
-      if (root.opened) root.rebuildDisplay()
+      root.guardsLastCompletedMs = Date.now()
+      if (changed && root.opened) root.rebuildDisplay()
       // Run the evaluation that had to stand aside. Deferred by a turn so the
       // process is settled before its command is set again.
-      if (root.guardsPending) Qt.callLater(function() { root.evaluateGuards() })
+      if (root.guardsPending) Qt.callLater(function() { root.evaluateGuards(true) })
     }
   }
   PanelWindow {

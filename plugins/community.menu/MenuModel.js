@@ -417,17 +417,143 @@ var GUARD_READERS = [
 // dropping half of what is installed.
 function guardHelpers() {
   return 'declare -A __omarchy_pkgs=()\n'
-    + 'mapfile -t __omarchy_pkg_names < <({ pacman -Qq; LC_ALL=C pacman -Qi'
+    + '__omarchy_cache_dir="${XDG_RUNTIME_DIR:-/tmp}"\n'
+    + '__omarchy_pkg_cache="$__omarchy_cache_dir/omarchy-menu-pkgs.cache"\n'
+    + '__omarchy_pkg_stamp="$(stat -c \'%Y\' /var/lib/pacman/local 2>/dev/null || echo 0)"\n'
+    + '__omarchy_pkg_cached_stamp=""\n'
+    + '[[ -r $__omarchy_pkg_cache ]] && IFS= read -r __omarchy_pkg_cached_stamp < "$__omarchy_pkg_cache"\n'
+    + 'if [[ -n $__omarchy_pkg_stamp && $__omarchy_pkg_cached_stamp == "$__omarchy_pkg_stamp" ]]; then\n'
+    + '  mapfile -t -s 1 __omarchy_pkg_names < "$__omarchy_pkg_cache"\n'
+    + 'else\n'
+    + '  mapfile -t __omarchy_pkg_names < <({ pacman -Qq; LC_ALL=C pacman -Qi'
     + " | awk '/^[A-Za-z]/ { provides = ($0 ~ /^Provides/); sub(/^[^:]*: /, \"\") }"
     + ' provides && $0 != "None" { n = split($0, p, " ");'
     + ' for (i = 1; i <= n; i++) { sub(/[<>=].*/, "", p[i]); print p[i] } }\'; } 2>/dev/null)\n'
-    + 'for __omarchy_pkg in "${__omarchy_pkg_names[@]}"; do __omarchy_pkgs[$__omarchy_pkg]=1; done\n'
+    + '  if [[ -d $__omarchy_cache_dir && -n $__omarchy_pkg_stamp ]]; then\n'
+    + '    __omarchy_tmp="$__omarchy_pkg_cache.$$"\n'
+    + '    { printf \'%s\\n\' "$__omarchy_pkg_stamp"; printf \'%s\\n\' "${__omarchy_pkg_names[@]}"; } > "$__omarchy_tmp" && mv -f "$__omarchy_tmp" "$__omarchy_pkg_cache"\n'
+    + '  fi\n'
+    + 'fi\n'
+    + 'for __omarchy_pkg in "${__omarchy_pkg_names[@]}"; do [[ -n $__omarchy_pkg ]] && __omarchy_pkgs[$__omarchy_pkg]=1; done\n'
     + '__omarchy_pkg_has() { [[ -n ${__omarchy_pkgs[$1]-} ]] && return 0; '
     + '[[ $1 == *[\\<\\>=]* ]] && { pacman -Q "$1" &>/dev/null; return; }; return 1; }\n'
     + 'omarchy-pkg-present() { local p; for p in "$@"; do __omarchy_pkg_has "$p" || return 1; done; return 0; }\n'
     + 'omarchy-pkg-missing() { local p; for p in "$@"; do __omarchy_pkg_has "$p" || return 0; done; return 1; }\n'
     + 'omarchy-cmd-present() { local c; for c in "$@"; do command -v "$c" &>/dev/null || return 1; done; return 0; }\n'
     + 'omarchy-cmd-missing() { local c; for c in "$@"; do command -v "$c" &>/dev/null || return 0; done; return 1; }\n'
+}
+
+// Pure-bash readers and tiny runtime caches for high-frequency menu guards
+// that otherwise spawn dozens of subprocesses (Python/Rust/NTFS globs) on
+// every single menu open.
+function guardFastShadows(guards) {
+  var out = ""
+  var stateDirLoaded = false
+  function ensureStateDir() {
+    if (!stateDirLoaded) {
+      out += '__omarchy_state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy"\n'
+      stateDirLoaded = true
+    }
+  }
+
+  if (guards.indexOf("omarchy-screensaver-select") >= 0) {
+    out += '__omarchy_ss_mode=""; __omarchy_ss_theme=""; __omarchy_ss_rot="false"\n'
+      + '__omarchy_ss_cfg="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy-screensaver/config.toml"\n'
+      + 'if [[ -r $__omarchy_ss_cfg ]]; then\n'
+      + '  __omarchy_ss_sec=""\n'
+      + '  while IFS= read -r __omarchy_line || [[ -n $__omarchy_line ]]; do\n'
+      + '    __omarchy_line="${__omarchy_line%%#*}"\n'
+      + '    if [[ $__omarchy_line =~ ^[[:space:]]*\\[([^]]+)\\][[:space:]]*$ ]]; then __omarchy_ss_sec="${BASH_REMATCH[1]}"; continue; fi\n'
+      + '    [[ $__omarchy_ss_sec == "general" && $__omarchy_line == *=* ]] || continue\n'
+      + '    __omarchy_k="${__omarchy_line%%=*}"; __omarchy_v="${__omarchy_line#*=}"\n'
+      + '    __omarchy_k="${__omarchy_k#"${__omarchy_k%%[![:space:]]*}"}"; __omarchy_k="${__omarchy_k%"${__omarchy_k##*[![:space:]]}"}"\n'
+      + '    __omarchy_v="${__omarchy_v#"${__omarchy_v%%[![:space:]]*}"}"; __omarchy_v="${__omarchy_v%"${__omarchy_v##*[![:space:]]}"}"\n'
+      + '    __omarchy_v="${__omarchy_v%\\"}"; __omarchy_v="${__omarchy_v#\\"}"\n'
+      + '    case "$__omarchy_k" in\n'
+      + '      mode) __omarchy_ss_mode="$__omarchy_v" ;;\n'
+      + '      theme) __omarchy_ss_theme="$__omarchy_v" ;;\n'
+      + '      rotation) __omarchy_ss_rot="$__omarchy_v" ;;\n'
+      + '    esac\n'
+      + '  done < "$__omarchy_ss_cfg"\n'
+      + 'fi\n'
+      + 'omarchy-screensaver-select() {\n'
+      + '  case "$1" in\n'
+      + '    is-mode) [[ $# -ge 2 && $__omarchy_ss_mode == "$2" ]] ;;\n'
+      + '    is-theme) [[ $# -ge 2 && $__omarchy_ss_theme == "$2" ]] ;;\n'
+      + '    is-rotation) [[ $__omarchy_ss_rot == "true" ]] ;;\n'
+      + '    *) command omarchy-screensaver-select "$@" ;;\n'
+      + '  esac\n'
+      + '}\n'
+  }
+
+  if (guards.indexOf("omarchy-animation-style") >= 0) {
+    ensureStateDir()
+    out += '__omarchy_anim_style="tokyo"; __omarchy_anim_intensity="balanced"; __omarchy_anim_reduced="false"\n'
+      + 'if [[ -r $__omarchy_state_dir/animation-style ]]; then\n'
+      + '  IFS= read -r __omarchy_v < "$__omarchy_state_dir/animation-style" || :\n'
+      + '  __omarchy_v="${__omarchy_v//[[:space:]]/}"\n'
+      + '  case "$__omarchy_v" in default|unfold|liquid|snap|bloom|ignition|morph|orbit|parallax|quantum|cosmic|tokyo|ghost|snappy|cyberpunk|fluid|comic|jelly|matrix) __omarchy_anim_style="$__omarchy_v" ;; esac\n'
+      + 'fi\n'
+      + 'if [[ -r $__omarchy_state_dir/animation-intensity ]]; then\n'
+      + '  IFS= read -r __omarchy_v < "$__omarchy_state_dir/animation-intensity" || :\n'
+      + '  __omarchy_v="${__omarchy_v//[[:space:]]/}"\n'
+      + '  case "$__omarchy_v" in subtle|balanced|expressive) __omarchy_anim_intensity="$__omarchy_v" ;; esac\n'
+      + 'fi\n'
+      + 'if [[ -r $__omarchy_state_dir/reduced-motion ]]; then\n'
+      + '  IFS= read -r __omarchy_v < "$__omarchy_state_dir/reduced-motion" || :\n'
+      + '  __omarchy_v="${__omarchy_v//[[:space:]]/}"\n'
+      + '  case "$__omarchy_v" in true|false) __omarchy_anim_reduced="$__omarchy_v" ;; esac\n'
+      + 'fi\n'
+      + 'omarchy-animation-style() {\n'
+      + '  case "$1" in\n'
+      + '    get) [[ $# -ge 2 && $__omarchy_anim_style == "$2" ]] ;;\n'
+      + '    intensity) [[ $2 == "get" && $# -ge 3 && $__omarchy_anim_intensity == "$3" ]] ;;\n'
+      + '    reduced-motion) [[ $2 == "get" && $# -ge 3 && $__omarchy_anim_reduced == "$3" ]] ;;\n'
+      + '    *) command omarchy-animation-style "$@" ;;\n'
+      + '  esac\n'
+      + '}\n'
+  }
+
+  if (guards.indexOf("omarchy-theme-transition") >= 0) {
+    ensureStateDir()
+    out += '__omarchy_trans_mode="color-morph"\n'
+      + 'if [[ -r $__omarchy_state_dir/theme-transition-mode ]]; then\n'
+      + '  __omarchy_v="$(<"$__omarchy_state_dir/theme-transition-mode")"\n'
+      + '  __omarchy_v="${__omarchy_v//[[:space:]]/}"\n'
+      + '  [[ -n $__omarchy_v ]] && __omarchy_trans_mode="$__omarchy_v"\n'
+      + 'fi\n'
+      + 'omarchy-theme-transition() {\n'
+      + '  if [[ $1 == "get" && $# -ge 2 ]]; then [[ $__omarchy_trans_mode == "$2" ]]; else command omarchy-theme-transition "$@"; fi\n'
+      + '}\n'
+  }
+
+  if (guards.indexOf("omarchy-theme-extras") >= 0) {
+    out += 'omarchy-theme-extras() {\n'
+      + '  local cache="$__omarchy_cache_dir/omarchy-menu-theme-extras.cache"\n'
+      + '  local stamp now cached_stamp cached_rc cached_ts rc=0\n'
+      + '  stamp="$(stat -Lc \'%Y\' "$HOME/.config/omarchy/themes" 2>/dev/null || echo 0)"\n'
+      + '  now="${EPOCHSECONDS:-$(date +%s)}"\n'
+      + '  if [[ -r $cache ]]; then\n'
+      + '    IFS=: read -r cached_stamp cached_rc cached_ts < "$cache"\n'
+      + '    if [[ $cached_stamp == "$stamp" && $((now - cached_ts)) -lt 120 ]]; then\n'
+      + '      return "${cached_rc:-1}"\n'
+      + '    fi\n'
+      + '  fi\n'
+      + '  command omarchy-theme-extras >/dev/null 2>&1 || rc=$?\n'
+      + '  if [[ -d $__omarchy_cache_dir ]]; then\n'
+      + '    printf \'%s:%s:%s\\n\' "$stamp" "$rc" "$now" > "$cache.$$" && mv -f "$cache.$$" "$cache"\n'
+      + '  fi\n'
+      + '  return "$rc"\n'
+      + '}\n'
+  }
+
+  if (guards.indexOf("__omarchy_gsr_running") >= 0) {
+    out += '__omarchy_gsr=0\n'
+      + 'pgrep -f \'^gpu-screen-recorder\' >/dev/null 2>&1 && __omarchy_gsr=1\n'
+      + '__omarchy_gsr_running() { (( __omarchy_gsr )); }\n'
+  }
+
+  return out
 }
 
 // Substitute the captured answer into the expression rather than shadowing
@@ -437,7 +563,7 @@ function guardHelpers() {
 // `VAR=x reader`, and every other form, and answer those wrong. Anything but
 // the plain substitution is left alone to run the real command.
 function guardPrelude(guards) {
-  var prelude = guardHelpers()
+  var prelude = guardHelpers() + guardFastShadows(guards)
 
   for (var i = 0; i < GUARD_READERS.length; i++) {
     // The guards arrive already substituted, so what marks a reader as wanted
@@ -458,6 +584,10 @@ function guardReaderSlot(index) {
 function substituteGuardReaders(expression) {
   for (var i = 0; i < GUARD_READERS.length; i++)
     expression = expression.split("$(" + GUARD_READERS[i] + ")").join(guardReaderSlot(i))
+
+  expression = expression
+    .replace(/(?:\/home\/[^/\s]+|\$HOME)\/\.local\/bin\/omarchy-screensaver-select(?=\s)/g, "omarchy-screensaver-select")
+    .split("pgrep -f '^gpu-screen-recorder'").join("__omarchy_gsr_running")
 
   return expression
 }
