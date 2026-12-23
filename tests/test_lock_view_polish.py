@@ -140,6 +140,7 @@ Item {{
    var image=findImage(view)
    verify(image!==null)
    tryVerify(function(){{return image.status===Image.Ready}},5000)
+   compare(image.asynchronous,true)
    compare(image.cache,true)
    compare(image.sourceSize.width,1280)
   }}

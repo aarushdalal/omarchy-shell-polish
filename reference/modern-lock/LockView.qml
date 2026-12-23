@@ -162,7 +162,7 @@ Item {
             source: root.loadBackground ? root.fileUrl(root.backgroundPath) : ""
             fillMode: Image.PreserveAspectCrop
             sourceSize.width: 1280
-            asynchronous: false
+            asynchronous: true
             cache: true
             layer.enabled: status === Image.Ready
             layer.effect: MultiEffect {
