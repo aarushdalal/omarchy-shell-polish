@@ -12,6 +12,14 @@
 
 ---
 
+### Menu Search & Theme Alpha Update (27 December 2026)
+
+![Updated Omarchy Menu](assets/showcase/menu-update-2026-12-27.png)
+
+*Updated `community.menu` (`Menu.qml` + `MenuModel.js`): indexed search with deferred rebuilds & incremental `syncDisplayModel`, `shell.toml [menu]` background/scrim alpha integration, context-aware submenu expansion, inline `svg:` palette icon tinting, and cleaner search bar layout. (Rendered offscreen from the live QML component with sample state.)*
+
+---
+
 Version 1.12.1 fixes the **Workspace-Mode Auto-Tiling Bug & Floating App Rules** (`reference/shared-glass/`):
 - **Auto-Tiling Fix (`reference/shared-glass/fix-workspace-auto-tiling.sh`)**: Prevents `workspace-modes.lua` (`tile_for_mode`) from forcing rule-floated apps (`omacalc`, `EasyEffects`, previews, file pickers) back to tiled on `window.open` when `helpers.lua` lacks `o.floating_apps`, and adds `o.floating_apps` + `o.has_tag()` tracking.
 - **Shared Floating Rules (`reference/shared-glass/floating-apps.lua`)**: Covers Folio spacebar previews (`folio-preview`), portal and native Open/Save/Location pickers (`folio-chooser`, `xdg-desktop-portal-*`, `hyprland-preview-share-picker`), calculators (`omacalc` & others), `omaview`, `org.gnome.Papers*`, system/auth dialogs, and Omarchy floating utilities across both Omarchy and DaemonOS.

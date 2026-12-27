@@ -37,7 +37,7 @@ function normalizeItem(id, raw) {
     label: value.label || id,
     title: value.title || "",
     target: value.target || "",
-    description: value.description || "",
+    description: value.description || value.detail || "",
     action: value.action || "",
     provider: value.provider || "",
     aliases: aliases,
@@ -380,6 +380,315 @@ function displayRow(items, itemOrder, checkedResults, entry, detail, score, sect
   }
 }
 
+// ---------------------------------------------------------------------------
+// Pre-computed menu & search index cache.
+// Built once whenever items/itemOrder change (startup, JSONC reload, app list
+// or provider swap), eliminating O(N^2) tree scans and regex/lowercasing churn
+// on every keystroke.
+// ---------------------------------------------------------------------------
+
+function buildIndex(items, itemOrder) {
+  var source = items || ({})
+  var order = Array.isArray(itemOrder) ? itemOrder : []
+  var metaById = ({})
+  var childrenByParent = ({})
+  var childCountById = ({})
+  var entries = []
+
+  // First pass: register parent -> child lists and child counts in O(N).
+  for (var i = 0; i < order.length; i++) {
+    var id = order[i]
+    var entry = source[id]
+    if (!entry) continue
+    var parent = entry.parent || ""
+    if (parent) {
+      var list = childrenByParent[parent]
+      if (!list) {
+        list = []
+        childrenByParent[parent] = list
+      }
+      list.push(entry)
+      childCountById[parent] = (childCountById[parent] || 0) + 1
+    }
+  }
+
+  // Second pass: pre-compute paths, depths, and lowercased search fields.
+  for (var j = 0; j < order.length; j++) {
+    var itemId = order[j]
+    var e = source[itemId]
+    if (!e) continue
+
+    var label = String(e.label || "")
+    var labelLower = label.toLowerCase()
+    var labelWords = labelLower.split(/\s+/)
+    var nameText = nameSearchText(e)
+    var descLower = String(e.description || "").toLowerCase()
+    var descWordSet = null
+    if (descLower) {
+      var rawWords = descLower.split(/\s+/)
+      descWordSet = ({})
+      for (var w = 0; w < rawWords.length; w++) {
+        if (rawWords[w]) descWordSet[rawWords[w]] = true
+      }
+    }
+
+    var depth = depthFor(source, itemId)
+    var path = pathFor(source, itemId)
+    var pathLower = path.toLowerCase()
+    var parentPath = (e.parent && e.parent !== "root") ? pathFor(source, e.parent) : ""
+    var target = e.kind === "link" ? e.target : e.id
+
+    var meta = {
+      id: itemId,
+      entry: e,
+      parent: e.parent || "",
+      kind: e.kind,
+      target: target,
+      order: e.order || j,
+      depth: depth,
+      path: path,
+      pathLower: pathLower,
+      parentPath: parentPath,
+      labelLower: labelLower,
+      labelWords: labelWords,
+      nameText: nameText,
+      descLower: descLower,
+      descWordSet: descWordSet,
+      childCount: (e.kind === "menu" || e.kind === "link") ? (childCountById[target] || 0) : 0
+    }
+    metaById[itemId] = meta
+    if (itemId !== "root") entries.push(meta)
+  }
+
+  return {
+    items: source,
+    metaById: metaById,
+    childrenByParent: childrenByParent,
+    childCountById: childCountById,
+    entries: entries
+  }
+}
+
+// Compute visibility for every item in a single memoized O(N) pass.
+function computeVisibility(index, whenResults) {
+  var visMap = ({})
+  if (!index || !index.metaById) return visMap
+  var metaById = index.metaById
+  var childrenByParent = index.childrenByParent
+  var whenMap = whenResults || ({})
+  var visiting = ({})
+
+  function resolve(id, depth) {
+    if (visMap[id] !== undefined) return visMap[id]
+    var meta = metaById[id]
+    if (!meta) {
+      visMap[id] = false
+      return false
+    }
+    var e = meta.entry
+    if (e.when && whenMap[id] === false) {
+      visMap[id] = false
+      return false
+    }
+    if (e.kind !== "menu" && e.kind !== "link") {
+      visMap[id] = true
+      return true
+    }
+    if (e.provider) {
+      visMap[id] = true
+      return true
+    }
+    if (depth >= 32 || visiting[id]) {
+      visMap[id] = false
+      return false
+    }
+
+    visiting[id] = true
+    var target = meta.target
+    var children = childrenByParent[target]
+    var anyVisible = false
+    if (children) {
+      for (var i = 0; i < children.length; i++) {
+        if (resolve(children[i].id, depth + 1)) {
+          anyVisible = true
+          break
+        }
+      }
+    }
+    visiting[id] = false
+    visMap[id] = anyVisible
+    return anyVisible
+  }
+
+  var entries = index.entries
+  for (var i = 0; i < entries.length; i++) resolve(entries[i].id, 0)
+  if (metaById["root"]) visMap["root"] = true
+  return visMap
+}
+
+function isDescendantInIndex(index, id, ancestorId) {
+  if (ancestorId === "root") return id !== "root"
+  var metaById = index.metaById
+  var cur = metaById[id]
+  var guard = 0
+  while (cur && cur.parent && guard < 32) {
+    if (cur.parent === ancestorId) return true
+    cur = metaById[cur.parent]
+    guard += 1
+  }
+  return false
+}
+
+function metaMatchesTerms(meta, terms) {
+  var nameText = meta.nameText
+  var descWords = meta.descWordSet
+  for (var i = 0; i < terms.length; i++) {
+    var term = terms[i]
+    if (!term) continue
+    if (nameText.indexOf(term) >= 0) continue
+    if (descWords && descWords[term] === true) continue
+    return false
+  }
+  return true
+}
+
+function metaSearchScore(meta, needle, terms) {
+  var label = meta.labelLower
+  var score = 80
+
+  if (label === needle) score = meta.parent === "root" ? 2 : 0
+  else if (meta.kind === "app" && meta.labelWords.indexOf(needle) >= 0) score = 0
+  else if (label.indexOf(needle) === 0) score = 10
+  else if (label.indexOf(needle) >= 0) score = 30
+  else if (meta.nameText.indexOf(needle) >= 0) score = 40
+  else if (meta.descWordSet) {
+    var allInDesc = true
+    for (var i = 0; i < terms.length; i++) {
+      if (terms[i] && meta.descWordSet[terms[i]] !== true) {
+        allInDesc = false
+        break
+      }
+    }
+    if (allInDesc) score = 60
+  }
+
+  if (meta.kind === "menu" || meta.kind === "link") score -= 2
+  if (meta.kind === "app") score -= 5
+
+  return score * 1000 + meta.depth * 25 + meta.order
+}
+
+function materializeDisplayRow(meta, checkedResults, detail, score, section) {
+  var e = meta.entry
+  return {
+    itemId: meta.id,
+    kind: meta.kind,
+    icon: e.icon,
+    iconFont: e.iconFont || "",
+    appIcon: e.appIcon || "",
+    appId: e.appId || "",
+    label: labelFor(e, checkedResults),
+    target: meta.target,
+    detail: detail || "",
+    path: meta.path,
+    childCount: meta.childCount,
+    action: e.action || "",
+    provider: e.provider || "",
+    score: score || 0,
+    section: section || ""
+  }
+}
+
+function compareIndexedHits(a, b) {
+  if (a.score !== b.score) return a.score - b.score
+  var pa = a.meta.pathLower
+  var pb = b.meta.pathLower
+  if (pa < pb) return -1
+  if (pa > pb) return 1
+  return 0
+}
+
+function searchIndexed(index, visMap, checkedResults, activeId, query, maxResults) {
+  var needle = String(query || "").toLowerCase().trim()
+  if (!index || !needle) return { rows: [], totalCount: 0, hasDivider: false }
+
+  var rawTerms = needle.split(/\s+/)
+  var terms = []
+  for (var t = 0; t < rawTerms.length; t++) {
+    if (rawTerms[t]) terms.push(rawTerms[t])
+  }
+  if (terms.length === 0) return { rows: [], totalCount: 0, hasDivider: false }
+
+  var isRoot = (activeId === "root")
+  var entries = index.entries
+  var currentHits = []
+  var drilldownHits = []
+
+  for (var i = 0; i < entries.length; i++) {
+    var meta = entries[i]
+    if (visMap && visMap[meta.id] === false) continue
+    if (!isRoot && !isDescendantInIndex(index, meta.id, activeId)) continue
+    if (!metaMatchesTerms(meta, terms)) continue
+
+    var hit = { meta: meta, score: metaSearchScore(meta, needle, terms) }
+    if (meta.parent === activeId) currentHits.push(hit)
+    else drilldownHits.push(hit)
+  }
+
+  currentHits.sort(compareIndexedHits)
+  drilldownHits.sort(compareIndexedHits)
+
+  var totalCount = currentHits.length + drilldownHits.length
+  var limit = (maxResults && maxResults > 0) ? maxResults : totalCount
+  var out = []
+  var curCount = Math.min(currentHits.length, limit)
+  for (var c = 0; c < curCount; c++) {
+    var ch = currentHits[c]
+    out.push(materializeDisplayRow(ch.meta, checkedResults, ch.meta.parentPath, ch.score, ""))
+  }
+
+  var remaining = limit - curCount
+  var drillCount = Math.min(drilldownHits.length, remaining > 0 ? remaining : 0)
+  var hasDivider = curCount > 0 && drillCount > 0
+  var drillSection = hasDivider ? "drilldown" : ""
+  for (var d = 0; d < drillCount; d++) {
+    var dh = drilldownHits[d]
+    out.push(materializeDisplayRow(dh.meta, checkedResults, dh.meta.parentPath, dh.score, drillSection))
+  }
+
+  return { rows: out, totalCount: totalCount, hasDivider: hasDivider }
+}
+
+function childrenDisplayRows(index, visMap, checkedResults, activeId) {
+  if (!index || !index.childrenByParent) return []
+  var children = index.childrenByParent[activeId]
+  if (!children || children.length === 0) return []
+
+  var metaById = index.metaById
+  var rows = []
+  for (var i = 0; i < children.length; i++) {
+    var child = children[i]
+    if (visMap && visMap[child.id] === false) continue
+    var meta = metaById[child.id]
+    if (!meta) continue
+    rows.push(materializeDisplayRow(meta, checkedResults, child.description, child.order, ""))
+  }
+
+  if (activeId === "apps") {
+    rows.sort(function(a, b) {
+      var aLabel = metaById[a.itemId] ? metaById[a.itemId].labelLower : String(a.label || "").toLowerCase()
+      var bLabel = metaById[b.itemId] ? metaById[b.itemId].labelLower : String(b.label || "").toLowerCase()
+      if (aLabel < bLabel) return -1
+      if (aLabel > bLabel) return 1
+      if (a.itemId < b.itemId) return -1
+      if (a.itemId > b.itemId) return 1
+      return 0
+    })
+  }
+
+  return rows
+}
+
 // Commands a `checked:` expression reads a value out of. Every sibling row
 // asks the same one -- Defaults > Browser has seven rows all comparing
 // against `omarchy-default-browser` -- so the batch runs it once and the rows
@@ -549,8 +858,57 @@ function guardFastShadows(guards) {
 
   if (guards.indexOf("__omarchy_gsr_running") >= 0) {
     out += '__omarchy_gsr=0\n'
-      + 'pgrep -f \'^gpu-screen-recorder\' >/dev/null 2>&1 && __omarchy_gsr=1\n'
+      + 'for __omarchy_cmdf in /proc/[0-9]*/cmdline; do\n'
+      + '  [[ -r $__omarchy_cmdf ]] || continue\n'
+      + '  IFS= read -r -d \'\' __omarchy_arg0 < "$__omarchy_cmdf" || continue\n'
+      + '  if [[ $__omarchy_arg0 == gpu-screen-recorder || $__omarchy_arg0 == */gpu-screen-recorder ]]; then __omarchy_gsr=1; break; fi\n'
+      + 'done\n'
       + '__omarchy_gsr_running() { (( __omarchy_gsr )); }\n'
+  }
+
+  // Shared helper for tiny TTL-cached guard commands (avoids slow forks on every open).
+  out += '__omarchy_cached_stdout() {\n'
+    + '  local key="$1" ttl="$2"; shift 2\n'
+    + '  local cache="$__omarchy_cache_dir/omarchy-menu-g-$key.cache"\n'
+    + '  local now="${EPOCHSECONDS:-$(date +%s)}" ts="" val=""\n'
+    + '  if [[ -r $cache ]]; then\n'
+    + '    { IFS= read -r ts; val="$(cat)"; } < "$cache"\n'
+    + '    if [[ $ts =~ ^[0-9]+$ && $((now - ts)) -lt $ttl ]]; then\n'
+    + '      printf \'%s\' "$val"\n'
+    + '      return 0\n'
+    + '    fi\n'
+    + '  fi\n'
+    + '  val="$("$@" 2>/dev/null || :)"\n'
+    + '  if [[ -d $__omarchy_cache_dir ]]; then\n'
+    + '    printf \'%s\\n%s\' "$now" "$val" > "$cache.$$" && mv -f "$cache.$$" "$cache"\n'
+    + '  fi\n'
+    + '  printf \'%s\' "$val"\n'
+    + '}\n'
+    + '__omarchy_cached_rc() {\n'
+    + '  local key="$1" ttl="$2"; shift 2\n'
+    + '  local cache="$__omarchy_cache_dir/omarchy-menu-g-$key.cache"\n'
+    + '  local now="${EPOCHSECONDS:-$(date +%s)}" ts="" rc=0\n'
+    + '  if [[ -r $cache ]]; then\n'
+    + '    IFS=: read -r ts rc < "$cache"\n'
+    + '    if [[ $ts =~ ^[0-9]+$ && $((now - ts)) -lt $ttl ]]; then\n'
+    + '      return "${rc:-1}"\n'
+    + '    fi\n'
+    + '  fi\n'
+    + '  "$@" >/dev/null 2>&1 || rc=$?\n'
+    + '  if [[ -d $__omarchy_cache_dir ]]; then\n'
+    + '    printf \'%s:%s\\n\' "$now" "$rc" > "$cache.$$" && mv -f "$cache.$$" "$cache"\n'
+    + '  fi\n'
+    + '  return "$rc"\n'
+    + '}\n'
+
+  if (guards.indexOf("omarchy-hw-webcam") >= 0) {
+    out += 'omarchy-hw-webcam() { __omarchy_cached_rc webcam 60 command omarchy-hw-webcam; }\n'
+  }
+  if (guards.indexOf("omarchy-hw-hybrid-gpu") >= 0) {
+    out += 'omarchy-hw-hybrid-gpu() { __omarchy_cached_rc hybrid-gpu 300 command omarchy-hw-hybrid-gpu; }\n'
+  }
+  if (guards.indexOf("omarchy-network-status") >= 0) {
+    out += 'omarchy-network-status() { __omarchy_cached_stdout net-status 10 command omarchy-network-status "$@"; }\n'
   }
 
   return out
@@ -569,9 +927,27 @@ function guardPrelude(guards) {
     // The guards arrive already substituted, so what marks a reader as wanted
     // is the slot standing in for it, not the call it replaced.
     if (guards.indexOf(guardReaderSlot(i)) < 0) continue
-    // `|| :` so a reader that exits nonzero cannot take the batch down with
-    // it under a login shell that turned on errexit.
-    prelude += "__omarchy_read_" + i + "=$(" + GUARD_READERS[i] + " 2>/dev/null) || :\n"
+    var reader = GUARD_READERS[i]
+    if (reader === "omarchy-default-editor") {
+      prelude += '__omarchy_read_' + i + '=""\n'
+        + '[[ -r $HOME/.local/state/omarchy/defaults/editor ]] && IFS= read -r __omarchy_read_' + i + ' < "$HOME/.local/state/omarchy/defaults/editor" || :\n'
+        + '[[ -n ${__omarchy_read_' + i + '} ]] || __omarchy_read_' + i + '="nvim"\n'
+    } else if (reader === "omarchy-default-agent") {
+      prelude += '__omarchy_read_' + i + '=""\n'
+        + '[[ -r $HOME/.config/omarchy/defaults/agent ]] && IFS= read -r __omarchy_read_' + i + ' < "$HOME/.config/omarchy/defaults/agent" || :\n'
+    } else if (reader === "omarchy-channel-current") {
+      prelude += '__omarchy_read_' + i + '="$(__omarchy_cached_stdout "channel-${__omarchy_pkg_stamp}" 300 omarchy-channel-current)" || :\n'
+    } else if (reader === "omarchy-default-terminal") {
+      prelude += '__omarchy_read_' + i + '="$(__omarchy_cached_stdout def-term 15 omarchy-default-terminal)" || :\n'
+    } else if (reader === "omarchy-default-browser") {
+      prelude += '__omarchy_read_' + i + '="$(__omarchy_cached_stdout def-browser 15 omarchy-default-browser)" || :\n'
+    } else if (reader === "omarchy-dns") {
+      prelude += '__omarchy_read_' + i + '="$(__omarchy_cached_stdout dns 15 omarchy-dns)" || :\n'
+    } else {
+      // `|| :` so a reader that exits nonzero cannot take the batch down with
+      // it under a login shell that turned on errexit.
+      prelude += "__omarchy_read_" + i + "=$(" + reader + " 2>/dev/null) || :\n"
+    }
   }
 
   return prelude
@@ -643,6 +1019,10 @@ if (typeof module !== "undefined") {
     descriptionTextMatches: descriptionTextMatches,
     matchesQuery: matchesQuery,
     searchScore: searchScore,
-    displayRow: displayRow
+    displayRow: displayRow,
+    buildIndex: buildIndex,
+    computeVisibility: computeVisibility,
+    searchIndexed: searchIndexed,
+    childrenDisplayRows: childrenDisplayRows
   }
 }

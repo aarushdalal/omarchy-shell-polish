@@ -4,7 +4,9 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Services.Mpris
 import QtQuick
+import QtQuick.Effects
 import qs.Commons
+import qs.Commons as OmarchyPalette
 import qs.Ui
 import "MenuModel.js" as MenuModel
 
@@ -72,10 +74,19 @@ Item {
   property int applySerial: 0
   property var items: ({})
   property var itemOrder: []
+  property var menuIndex: null
+  property var visibleMap: ({})
+  property var currentRows: []
+  property int totalMatchCount: 0
+  property int maxSearchResults: 120
+  property double lastKeystrokeMs: 0
+  property bool deferredRebuildPending: false
+  property bool studyModeStateAvailable: true
   property var navStack: []
   property var providersLoaded: ({})
   property var providerQueue: []
   property int providerRevision: 0
+  property string lastAppsSignature: ""
 
   // Shared application engine (entries, hidden filters, icons, launch,
   // removal), owned by the shell and also used by the standalone launcher.
@@ -99,6 +110,12 @@ Item {
     } else {
       entryAnim.stop()
       exitAnim.restart()
+    }
+  }
+
+  onEntryProgressChanged: {
+    if (!root.isPresented && root.entryProgress <= 0.001 && root.filterText !== "") {
+      root.filterText = ""
     }
   }
 
@@ -161,12 +178,12 @@ Item {
       easing.type: Motion.easeStandard
     }
   }
-  // Semantic tokens from universal adaptive Theme
-  property color background: Qt.rgba(OmarchyPalette.Color.background.r, OmarchyPalette.Color.background.g, OmarchyPalette.Color.background.b, 0.62)
+  // Semantic tokens from universal adaptive Theme + shell.toml [menu] alphas
+  property color background: (OmarchyPalette.Color.menu && OmarchyPalette.Color.menu.background) ? OmarchyPalette.Color.menu.background : Qt.rgba(OmarchyPalette.Color.background.r, OmarchyPalette.Color.background.g, OmarchyPalette.Color.background.b, 0.84)
   property color foreground: Theme.textPrimary
   property color border: Theme.borderSubtle
   property var borderSpec: Border.surfaceSpec("menu", "border", border, 1)
-  property color scrim: Qt.alpha(OmarchyPalette.Color.background, 0.08)
+  property color scrim: (OmarchyPalette.Color.menu && OmarchyPalette.Color.menu.scrim) ? OmarchyPalette.Color.menu.scrim : Qt.alpha(OmarchyPalette.Color.background, 0.05)
   property color selectedBackground: Theme.surfaceSelected
   property color selectedText: Theme.textOnAccent
   property color selectedBorder: Theme.borderFocus
@@ -189,17 +206,25 @@ Item {
   property int layoutSerial: 0
 
   readonly property bool showContextDeck: !root.dmenuActive && root.activeMenu === "root" && root.filterText === ""
-  readonly property int contextDeckContentHeight: (root.hasMedia ? Style.space(52) + Style.space(8) : 0) + Style.space(34) + Style.space(8) + (Style.space(38) * 2 + Style.space(6))
-  readonly property int contextDeckHeight: showContextDeck ? (contextDeckContentHeight + root.contentSpacing) : 0
+  readonly property int contextDeckContentHeight: (root.hasMedia ? Style.space(52) + Style.space(8) : 0) + Style.space(34) + Style.space(8) + (Style.space(38) * 3 + Style.space(6) * 2)
+  readonly property int contextDeckHeight: showContextDeck ? contextDeckContentHeight : 0
+  readonly property int verticalBorderInset: Math.round(Border.top(borderSpec) + Border.bottom(borderSpec))
+  readonly property int chromeHeight: root.dmenuActive
+    ? (contentMargin * 2 + verticalBorderInset + headerHeight + (mode === "input" ? 0 : footerHeight + contentSpacing * 2))
+    : (contentMargin * 2 + verticalBorderInset + headerHeight + contextDeckHeight + footerHeight + contentSpacing * (showContextDeck ? 3 : 2))
 
   property int cardWidth: Math.min(
     root.dmenuActive ? Style.space(Math.max(540, root.dmenuWidth)) : Style.space(580),
     panel.width - Style.gapsOut * 2
   )
-  property int visibleRowsHeight: root.dmenuActive ? dmenuRowListHeight(layoutSerial, filterText) : rowListHeight(layoutSerial, filterText, searchDivider)
+  property int computedRowsHeight: baseRowHeight
+  property int visibleRowsHeight: root.computedRowsHeight
   property int cardHeight: root.dmenuActive
-    ? Math.min(contentMargin * 2 + headerHeight + (mode === "input" ? 0 : contentSpacing + visibleRowsHeight) + (mode === "input" ? 0 : footerHeight + Style.space(4)), panel.height - Style.gapsOut * 2)
-    : Math.min(contentMargin * 2 + headerHeight + contextDeckHeight + contentSpacing + visibleRowsHeight + footerHeight + Style.space(4), panel.height - Style.gapsOut * 2)
+    ? Math.min(chromeHeight + (mode === "input" ? 0 : visibleRowsHeight), panel.height - Style.gapsOut * 2)
+    : Math.min(chromeHeight + visibleRowsHeight, panel.height - Style.gapsOut * 2)
+
+  onHasMediaChanged: if (root.opened) root.updateComputedRowsHeight()
+  onShowContextDeckChanged: if (root.opened) root.updateComputedRowsHeight()
 
   function finishRequest(selection) {
     if (!root.requestActive || !root.doneFile) {
@@ -240,12 +265,36 @@ Item {
   // derived from the card height, which this value feeds.
   function availableRowsHeight() {
     var top = panel.cardTop >= 0 ? panel.cardTop : Style.gapsOut
-    var available = panel.height - top - Style.gapsOut - root.contentMargin * 2 - root.headerHeight - root.contextDeckHeight - root.contentSpacing - root.footerHeight - Style.space(4)
-    // The starting menu sets the ceiling along with the offset: drilling into
-    // a longer submenu scrolls behind the fold instead of growing the card.
-    if (panel.maxRowsHeight >= 0) available = Math.min(available, panel.maxRowsHeight)
-    // A card that swallows the whole screen reads as a page, not a menu.
-    return Math.min(available, Math.round(panel.height * (root.showContextDeck ? 0.42 : 0.72)))
+    var available = panel.height - top - Style.gapsOut - root.chromeHeight
+    // Only apply the frozen ceiling within the same context (deck vs non-deck),
+    // so navigating from root into a submenu or search expands to full height
+    // instead of staying trapped at the root menu's compact height.
+    if (panel.maxRowsHeight >= 0 && panel.maxRowsHeightHadDeck === root.showContextDeck)
+      available = Math.min(available, panel.maxRowsHeight)
+    return Math.max(root.baseRowHeight, Math.min(available, Math.round(panel.height * (root.showContextDeck ? 0.58 : 0.78))))
+  }
+
+  function updateComputedRowsHeight() {
+    if (root.dmenuActive) root.computedRowsHeight = root.dmenuRowListHeightFromRows(root.currentRows)
+    else root.computedRowsHeight = root.rowListHeightFromRows(root.currentRows)
+  }
+
+  function rowYForIndex(index) {
+    var rows = root.currentRows
+    if (!rows || rows.length === 0 || index <= 0) return resultList.originY
+    var y = resultList.originY
+    var previousSection = ""
+    var limit = Math.min(index, rows.length)
+    for (var i = 0; i < limit; i++) {
+      var row = rows[i]
+      if (i > 0) y += root.rowSpacing
+      if (row.section === "drilldown" && previousSection !== "drilldown") y += root.dividerHeight
+      y += root.rowHeightForDetail(row.detail)
+      previousSection = row.section
+    }
+    if (limit > 0) y += root.rowSpacing
+    if (limit < rows.length && rows[limit].section === "drilldown" && previousSection !== "drilldown") y += root.dividerHeight
+    return y
   }
 
   // When every row fits, the list gets its full height. When they don't,
@@ -263,6 +312,109 @@ Item {
     if (full < 1) return Math.max(available, root.baseRowHeight)
 
     return totals[full - 1] + root.rowSpacing + peek
+  }
+
+  function rowListHeightFromRows(rows) {
+    if (!rows || rows.length === 0) return root.baseRowHeight
+
+    var totals = []
+    var total = 0
+    var previousSection = ""
+
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i]
+      if (i > 0) total += root.rowSpacing
+      if (row.section === "drilldown" && previousSection !== "drilldown") total += root.dividerHeight
+      total += root.rowHeightForDetail(row.detail)
+      previousSection = row.section
+      totals.push(total)
+    }
+
+    return foldedListHeight(totals, availableRowsHeight())
+  }
+
+  function syncDisplayModel(rows) {
+    var incoming = rows || []
+    var prevCount = displayModel.count
+    var prevSelectedId = ""
+    if (prevCount > 0 && root.selectedIndex >= 0 && root.selectedIndex < prevCount) {
+      prevSelectedId = String(displayModel.get(root.selectedIndex).itemId || "")
+    }
+    var prevContentY = resultList.contentY
+
+    var sameShape = prevCount === incoming.length
+    if (sameShape) {
+      for (var i = 0; i < prevCount; i++) {
+        if (String(displayModel.get(i).itemId || "") !== String(incoming[i].itemId || "")) {
+          sameShape = false
+          break
+        }
+      }
+    }
+
+    if (sameShape) {
+      for (var j = 0; j < incoming.length; j++) {
+        var cur = displayModel.get(j)
+        var nxt = incoming[j]
+        if (cur.label !== nxt.label || cur.icon !== nxt.icon || cur.detail !== nxt.detail
+            || cur.action !== nxt.action || cur.kind !== nxt.kind || cur.section !== nxt.section
+            || cur.target !== nxt.target || cur.childCount !== nxt.childCount
+            || cur.appIcon !== nxt.appIcon || cur.iconFont !== nxt.iconFont) {
+          displayModel.set(j, nxt)
+        }
+      }
+      root.currentRows = incoming
+      return false
+    }
+
+    if (typeof liquidCapsule !== "undefined" && liquidCapsule) {
+      liquidCapsule.suppressFor(80)
+    }
+
+    displayModel.clear()
+    if (incoming.length > 0) displayModel.append(incoming)
+    root.currentRows = incoming
+
+    if (prevSelectedId && incoming.length > 0) {
+      for (var k = 0; k < incoming.length; k++) {
+        if (String(incoming[k].itemId || "") === prevSelectedId) {
+          root.selectedIndex = k
+          break
+        }
+      }
+    }
+    if (displayModel.count === 0) root.selectedIndex = 0
+    else if (root.selectedIndex >= displayModel.count) root.selectedIndex = displayModel.count - 1
+    else if (root.selectedIndex < 0) root.selectedIndex = 0
+
+    Qt.callLater(function() {
+      if (displayModel.count > 0) {
+        var maxY = Math.max(resultList.originY, resultList.originY + resultList.contentHeight - resultList.height)
+        if (prevContentY > resultList.originY && prevSelectedId) {
+          resultList.contentY = Math.min(Math.max(prevContentY, resultList.originY), maxY)
+        }
+        root.revealCursor()
+      }
+    })
+    return true
+  }
+
+  function dmenuRowListHeightFromRows(rows) {
+    if (root.mode === "input") return 0
+    if (!rows || rows.length === 0) return root.baseRowHeight
+
+    var available = availableRowsHeight()
+    if (root.dmenuMaxHeight > 0) available = Math.min(available, Style.space(root.dmenuMaxHeight))
+
+    var totals = []
+    var total = 0
+    for (var i = 0; i < rows.length; i++) {
+      if (i > 0) total += root.rowSpacing
+      total += root.rowHeightForDetail(rows[i].detail)
+      totals.push(total)
+    }
+
+    return foldedListHeight(totals, available)
   }
 
   function rowListHeight(_serial, _filter, _divider) {
@@ -302,6 +454,28 @@ Item {
     return foldedListHeight(totals, available)
   }
 
+  function refreshMenuIndex() {
+    root.menuIndex = MenuModel.buildIndex(root.items, root.itemOrder)
+    root.visibleMap = MenuModel.computeVisibility(root.menuIndex, root.whenResults)
+  }
+
+  function refreshVisibilityCache() {
+    if (!root.menuIndex) root.refreshMenuIndex()
+    else root.visibleMap = MenuModel.computeVisibility(root.menuIndex, root.whenResults)
+  }
+
+  function scheduleDeferredRebuild() {
+    var elapsed = Date.now() - root.lastKeystrokeMs
+    if (root.filterText.trim() && elapsed < 180) {
+      root.deferredRebuildPending = true
+      deferredRebuildTimer.interval = Math.max(20, 180 - elapsed)
+      deferredRebuildTimer.restart()
+      return
+    }
+    root.deferredRebuildPending = false
+    if (root.opened) root.rebuildDisplay()
+  }
+
   function item(id) {
     return root.items[id] || null
   }
@@ -335,14 +509,16 @@ Item {
     root.providerRevision += 1
     root.providersLoaded = ({})
     root.providerQueue = []
+    root.lastAppsSignature = ""
     root.items = mergedMenu.items
     root.itemOrder = mergedMenu.itemOrder
+    root.refreshMenuIndex()
     root.rowsLoaded = true
     root.evaluateGuards(true)
     if (root.opened) {
       root.rebuildDisplay()
       if (!root.dmenuActive) {
-        if (root.filterText.trim()) root.loadProvidersForSearch()
+        if (root.filterText.trim()) deferredProviderTimer.restart()
         else root.loadProviderForMenu(root.activeMenu)
       }
     }
@@ -384,11 +560,15 @@ Item {
     if (!root.appLibrary) return
 
     var rows = root.appLibrary.sortedEntries("")
+    var sigParts = []
     var appRows = []
     for (var j = 0; j < rows.length; j++) {
       var entry = rows[j].entry
       var appId = String(entry.id || "")
       if (!appId) continue
+      var appName = root.appLibrary.entryName(entry)
+      var appIcon = String(entry.icon || "")
+      sigParts.push(appId + "|" + appName + "|" + appIcon)
       var subtext = root.appLibrary.entrySubtext(entry)
       var aliases = subtext ? [subtext] : []
       try {
@@ -399,9 +579,9 @@ Item {
         parent: "apps",
         kind: "app",
         icon: "",
-        appIcon: String(entry.icon || ""),
+        appIcon: appIcon,
         appId: appId,
-        label: root.appLibrary.entryName(entry),
+        label: appName,
         title: "",
         target: "",
         description: subtext,
@@ -414,10 +594,15 @@ Item {
       })
     }
 
+    var nextSig = sigParts.join("\n")
+    if (nextSig === root.lastAppsSignature && root.lastAppsSignature !== "") return
+    root.lastAppsSignature = nextSig
+
     var merged = MenuModel.mergeAppRows(root.items, root.itemOrder, appRows)
     root.items = merged.items
     root.itemOrder = merged.itemOrder
-    if (root.opened) root.rebuildDisplay()
+    root.refreshMenuIndex()
+    if (root.opened) root.scheduleDeferredRebuild()
   }
 
   function startProviderForMenu(id) {
@@ -436,7 +621,7 @@ Item {
     providerProc.providerKey = entry.provider
     providerProc.revision = root.providerRevision
     providerProc.collected = ""
-    providerProc.command = ["bash", "-lc", spec.script]
+    providerProc.command = ["bash", "-c", spec.script]
     providerProc.running = true
   }
 
@@ -486,7 +671,8 @@ Item {
     var merged = MenuModel.swapProviderRows(root.items, root.itemOrder, menuId, providerRows)
     root.items = merged.items
     root.itemOrder = merged.itemOrder
-    if (root.opened) root.rebuildDisplay()
+    root.refreshMenuIndex()
+    if (root.opened) root.scheduleDeferredRebuild()
   }
 
   function startNextProvider() {
@@ -558,6 +744,8 @@ Item {
   }
 
   function childCount(id) {
+    if (root.menuIndex && root.menuIndex.childCountById)
+      return root.menuIndex.childCountById[id] || 0
     return MenuModel.childCount(root.items, root.itemOrder, id)
   }
 
@@ -565,6 +753,8 @@ Item {
   // submenus are also hidden when none of their descendants are visible;
   // provider-backed menus stay visible because their rows load on demand.
   function isVisible(entry) {
+    if (entry && root.visibleMap && root.visibleMap[entry.id] !== undefined)
+      return root.visibleMap[entry.id]
     return MenuModel.isVisible(root.items, root.itemOrder, root.whenResults, entry)
   }
 
@@ -606,15 +796,21 @@ Item {
   }
 
   function rebuildDmenuDisplay() {
-    displayModel.clear()
     root.searchDivider = false
 
     if (root.mode === "input") {
+      displayModel.clear()
+      root.currentRows = []
+      root.totalMatchCount = 0
+      root.computedRowsHeight = 0
       layoutSerial += 1
       return
     }
 
     var query = root.filterText.trim().toLowerCase()
+    var rows = []
+    var total = 0
+    var limit = root.maxSearchResults
     for (var i = 0; i < root.dmenuOptions.length; i++) {
       // An option is "<label>", "<glyph>\t<label>", or
       // "<glyph>\t<label>\t<subtext>". The glyph never comes back with the
@@ -626,34 +822,33 @@ Item {
       var detail = parts.join("\t")
       if (query && label.toLowerCase().indexOf(query) < 0
           && detail.toLowerCase().indexOf(query) < 0) continue
-      displayModel.append({
-        itemId: "dmenu." + i,
-        kind: "dmenu",
-        icon: icon,
-        iconFont: "",
-        appIcon: "",
-        appId: "",
-        label: label,
-        target: "",
-        detail: detail,
-        path: "",
-        childCount: 0,
-        action: "",
-        provider: "",
-        score: i,
-        section: ""
-      })
+      total += 1
+      if (!query || rows.length < limit) {
+        rows.push({
+          itemId: "dmenu." + i,
+          kind: "dmenu",
+          icon: icon,
+          iconFont: "",
+          appIcon: "",
+          appId: "",
+          label: label,
+          target: "",
+          detail: detail,
+          path: "",
+          childCount: 0,
+          action: "",
+          provider: "",
+          score: i,
+          section: ""
+        })
+      }
     }
 
+    root.totalMatchCount = total
+    root.currentRows = rows
+    root.computedRowsHeight = root.dmenuRowListHeightFromRows(rows)
+    root.syncDisplayModel(rows)
     layoutSerial += 1
-
-    if (displayModel.count === 0) selectedIndex = 0
-    else if (selectedIndex >= displayModel.count) selectedIndex = displayModel.count - 1
-    else if (selectedIndex < 0) selectedIndex = 0
-
-    Qt.callLater(function() {
-      if (displayModel.count > 0) root.revealCursor()
-    })
   }
 
   function rebuildDisplay() {
@@ -662,13 +857,20 @@ Item {
       return
     }
 
-    displayModel.clear()
+    if (!root.rowsLoaded) {
+      displayModel.clear()
+      root.currentRows = []
+      root.totalMatchCount = 0
+      root.computedRowsHeight = root.baseRowHeight
+      return
+    }
 
-    if (!root.rowsLoaded) return
+    if (!root.menuIndex) root.refreshMenuIndex()
 
     var active = root.item(root.activeMenu) ? root.activeMenu : "root"
     root.activeMenu = active
     var rows = []
+    var total = 0
     var query = root.filterText.trim()
     root.searchDivider = false
 
@@ -714,70 +916,23 @@ Item {
             })
           }
         }
+        total = rows.length
       } else {
-        var currentRows = []
-        var drilldownRows = []
-
-        for (var i = 0; i < root.itemOrder.length; i++) {
-          var entry = root.item(root.itemOrder[i])
-          if (!entry || entry.id === "root") continue
-          if (!root.isDescendantOf(entry.id, active)) continue
-          if (!root.matchesQuery(entry, query)) continue
-
-          var detail = root.parentPathFor(entry.id)
-          var row = root.displayRow(entry, detail, root.searchScore(entry, query))
-          if (entry.parent === active) currentRows.push(row)
-          else drilldownRows.push(row)
-        }
-
-        var searchSort = function(a, b) {
-          if (a.score !== b.score) return a.score - b.score
-          return a.path.localeCompare(b.path)
-        }
-
-        currentRows.sort(searchSort)
-        drilldownRows.sort(searchSort)
-        root.searchDivider = currentRows.length > 0 && drilldownRows.length > 0
-        if (root.searchDivider) {
-          for (var d = 0; d < drilldownRows.length; d++) drilldownRows[d].section = "drilldown"
-        }
-        rows = currentRows.concat(drilldownRows)
+        var result = MenuModel.searchIndexed(root.menuIndex, root.visibleMap, root.checkedResults, active, query, root.maxSearchResults)
+        rows = result.rows
+        total = result.totalCount
+        root.searchDivider = result.hasDivider
       }
     } else {
-      for (var j = 0; j < root.itemOrder.length; j++) {
-        var child = root.item(root.itemOrder[j])
-        if (!child || child.parent !== active) continue
-        if (!root.isVisible(child)) continue
-        rows.push(root.displayRow(child, child.description, child.order))
-      }
-
-      // DesktopEntries can reorder its values when an application starts.
-      // Keep the Apps menu alphabetical independently of provider refreshes.
-      if (active === "apps") {
-        rows.sort(function(a, b) {
-          var aLabel = String(a.label || "").toLowerCase()
-          var bLabel = String(b.label || "").toLowerCase()
-          if (aLabel < bLabel) return -1
-          if (aLabel > bLabel) return 1
-          var aId = String(a.itemId || "")
-          var bId = String(b.itemId || "")
-          if (aId < bId) return -1
-          if (aId > bId) return 1
-          return 0
-        })
-      }
+      rows = MenuModel.childrenDisplayRows(root.menuIndex, root.visibleMap, root.checkedResults, active)
+      total = rows.length
     }
 
-    for (var k = 0; k < rows.length; k++) displayModel.append(rows[k])
+    root.totalMatchCount = total
+    root.currentRows = rows
+    root.computedRowsHeight = root.rowListHeightFromRows(rows)
+    root.syncDisplayModel(rows)
     layoutSerial += 1
-
-    if (displayModel.count === 0) selectedIndex = 0
-    else if (selectedIndex >= displayModel.count) selectedIndex = displayModel.count - 1
-    else if (selectedIndex < 0) selectedIndex = 0
-
-    Qt.callLater(function() {
-      if (displayModel.count > 0) root.revealCursor()
-    })
   }
 
   // Contain alone parks the cursor row flush with the viewport edge, hiding
@@ -791,8 +946,8 @@ Item {
     if (!item) return
 
     var reach = root.rowPeek + root.rowSpacing
+    var maxY = Math.max(resultList.originY, resultList.originY + resultList.contentHeight - resultList.height)
     if (root.selectedIndex < displayModel.count - 1) {
-      var maxY = Math.max(resultList.originY, resultList.originY + resultList.contentHeight - resultList.height)
       var overhang = item.y + item.height + reach - (resultList.contentY + resultList.height)
       if (overhang > 0) resultList.contentY = Math.min(resultList.contentY + overhang, maxY)
     }
@@ -816,12 +971,24 @@ Item {
   }
 
   function setFilter(nextFilter) {
+    if (nextFilter === root.filterText) return
     panel.freezeCardTop()
+    root.lastKeystrokeMs = Date.now()
     root.filterText = nextFilter
     root.selectedIndex = 0
     root.cursorActive = root.mode !== "input"
     root.disarmPointer()
-    if (!root.dmenuActive && root.filterText.trim()) root.loadProvidersForSearch()
+    if (!root.dmenuActive && nextFilter.trim()) {
+      // Load native QML apps immediately if not yet merged; defer bash providers
+      // (like fonts) until typing briefly pauses so they never stall mid-word.
+      var appsEntry = root.item("apps")
+      if (appsEntry && appsEntry.provider === "apps" && !root.providersLoaded["apps"]) {
+        root.startProviderForMenu("apps")
+      }
+      deferredProviderTimer.restart()
+    } else {
+      deferredProviderTimer.stop()
+    }
     root.rebuildDisplay()
   }
 
@@ -829,6 +996,7 @@ Item {
     panel.freezeCardTop()
     if (!root.item(id)) id = "root"
     if (pushHistory && id !== root.activeMenu) root.navStack = root.navStack.concat([root.activeMenu])
+    if (typeof liquidCapsule !== "undefined" && liquidCapsule) liquidCapsule.suppressFor(90)
     root.activeMenu = id
     root.filterText = ""
     root.selectedIndex = 0
@@ -836,6 +1004,7 @@ Item {
     if (fromPointer) pointerGate.allowInitialSample()
     else root.disarmPointer()
     root.rebuildDisplay()
+    resultList.contentY = resultList.originY
     root.invalidateVolatileProvider(id)
     root.loadProviderForMenu(id)
 
@@ -945,15 +1114,20 @@ Item {
     requestActive = false
     selectionFile = ""
     doneFile = ""
+    panel.cardTop = -1
+    panel.maxRowsHeight = -1
+    panel.maxRowsHeightHadDeck = false
     activeMenu = root.item(initialMenu) ? initialMenu : "root"
     navStack = []
     filterText = ""
     selectedIndex = 0
     cursorActive = true
     root.disarmPointer()
-    root.evaluateGuards(false)
-    opened = true
+    if (typeof liquidCapsule !== "undefined" && liquidCapsule) liquidCapsule.suppressFor(100)
     rebuildDisplay()
+    resultList.contentY = resultList.originY
+    opened = true
+    root.evaluateGuards(false)
     invalidateVolatileProvider(activeMenu)
     loadProviderForMenu(activeMenu)
     // Only rescan icons when opening the Apps menu; AppLibrary already indexes
@@ -973,14 +1147,19 @@ Item {
     requestActive = !!doneFile
     dmenuWidth = Math.max(1, Number(payload.width || 300))
     dmenuMaxHeight = Math.max(0, Number(payload.maxHeight || 0))
+    panel.cardTop = -1
+    panel.maxRowsHeight = -1
+    panel.maxRowsHeightHadDeck = false
     activeMenu = "root"
     navStack = []
     filterText = ""
     selectedIndex = 0
     cursorActive = mode !== "input"
     root.disarmPointer()
-    opened = true
+    if (typeof liquidCapsule !== "undefined" && liquidCapsule) liquidCapsule.suppressFor(100)
     rebuildDisplay()
+    resultList.contentY = resultList.originY
+    opened = true
 
     Qt.callLater(function() { keyCatcher.forceActiveFocus() })
   }
@@ -1020,6 +1199,7 @@ Item {
   }
 
   function selectFromPointer(index, item, mouse) {
+    if (navAnim.running || entryAnim.running || exitAnim.running) return
     if (!pointerGate.moved(item, mouse)) return
     root.cursorActive = true
     root.selectedIndex = index
@@ -1037,9 +1217,31 @@ Item {
     onExited: {
       if (providerProc.revision === root.providerRevision) {
         root.mergeProviderRows(providerProc.collected, providerProc.menuId, providerProc.providerKey)
-        if (root.filterText.trim()) root.loadProvidersForSearch()
+        if (root.filterText.trim()) deferredProviderTimer.restart()
       }
       root.startNextProvider()
+    }
+  }
+
+  Timer {
+    id: deferredProviderTimer
+    interval: 180
+    repeat: false
+    onTriggered: {
+      if (root.opened && !root.dmenuActive && root.filterText.trim())
+        root.loadProvidersForSearch()
+    }
+  }
+
+  Timer {
+    id: deferredRebuildTimer
+    interval: 180
+    repeat: false
+    onTriggered: {
+      if (root.deferredRebuildPending && root.opened) {
+        root.deferredRebuildPending = false
+        root.rebuildDisplay()
+      }
     }
   }
 
@@ -1053,7 +1255,8 @@ Item {
 
   PointerMoveGate {
     id: pointerGate
-    referenceItem: card
+    referenceItem: listContainer
+    threshold: 4
   }
 
   Connections {
@@ -1108,18 +1311,23 @@ Item {
     watchChanges: true
     printErrors: false
     onLoaded: {
+      root.studyModeStateAvailable = true
       try { root.studyModeData = JSON.parse(text()) } catch (e) { root.studyModeData = null }
+    }
+    onLoadFailed: {
+      root.studyModeStateAvailable = false
+      root.studyModeData = null
     }
     onFileChanged: reload()
   }
 
   Timer {
-    interval: 2000
+    interval: 4000
     repeat: true
     running: root.opened && root.showContextDeck
     onTriggered: {
       cloudSyncStateFile.reload()
-      studyModeStateFile.reload()
+      if (root.studyModeStateAvailable) studyModeStateFile.reload()
     }
   }
 
@@ -1156,7 +1364,7 @@ Item {
 
   function evaluateGuards(force) {
     var now = Date.now()
-    if (!force && root.guardsLastCompletedMs > 0 && (now - root.guardsLastCompletedMs) < 5000) {
+    if (!force && root.guardsLastCompletedMs > 0 && (now - root.guardsLastCompletedMs) < 30000) {
       return
     }
     // Process ignores a command change while it is running, and `collected`
@@ -1179,7 +1387,7 @@ Item {
       return
     }
     guardProc.collected = ""
-    guardProc.command = ["bash", "-lc", script]
+    guardProc.command = ["bash", "-c", script]
     guardProc.running = true
   }
 
@@ -1220,7 +1428,10 @@ Item {
       root.whenResults = nextWhen
       root.checkedResults = nextChecked
       root.guardsLastCompletedMs = Date.now()
-      if (changed && root.opened) root.rebuildDisplay()
+      if (changed) {
+        root.refreshVisibilityCache()
+        if (root.opened) root.scheduleDeferredRebuild()
+      }
       // Run the evaluation that had to stand aside. Deferred by a turn so the
       // process is settled before its command is set again.
       if (root.guardsPending) Qt.callLater(function() { root.evaluateGuards(true) })
@@ -1245,15 +1456,19 @@ Item {
     // card may grow from there. Closing unfreezes both.
     property int cardTop: -1
     property int maxRowsHeight: -1
+    property bool maxRowsHeightHadDeck: false
     readonly property int centeredTop: Math.max(Style.gapsOut, Math.round((height - root.cardHeight) / 2))
     readonly property int effectiveCardTop: cardTop >= 0 ? cardTop : centeredTop
     function freezeCardTop() {
       if (visible && cardTop < 0) {
         cardTop = effectiveCardTop
         maxRowsHeight = root.visibleRowsHeight
+        maxRowsHeightHadDeck = root.showContextDeck
       }
     }
-    onVisibleChanged: if (!visible) { cardTop = -1; maxRowsHeight = -1 }
+    onHeightChanged: if (root.opened) root.updateComputedRowsHeight()
+    onCardTopChanged: if (root.opened) root.updateComputedRowsHeight()
+    onVisibleChanged: if (!visible) { cardTop = -1; maxRowsHeight = -1; maxRowsHeightHadDeck = false }
 
     Rectangle {
       anchors.fill: parent
@@ -1288,6 +1503,7 @@ Item {
         NumberAnimation { duration: Motion.standard; easing.type: Motion.easeStandard }
       }
       Behavior on height {
+        enabled: !root.filterText || contextDeck.height > 0
         NumberAnimation { duration: Motion.standard; easing.type: Motion.easeStandard }
       }
 
@@ -1304,7 +1520,7 @@ Item {
         gradient: Gradient {
           orientation: Gradient.Horizontal
           GradientStop { position: 0.0; color: "transparent" }
-          GradientStop { position: 0.5; color: Color.accent || root.selectedText }
+          GradientStop { position: 0.5; color: OmarchyPalette.Color.accent || root.selectedText }
           GradientStop { position: 1.0; color: "transparent" }
         }
         opacity: (1.0 - root.sweepProgress) * 0.95
@@ -1427,68 +1643,68 @@ Item {
             }
           }
 
-          Row {
+          Text {
+            id: searchIconText
             anchors.left: parent.left
             anchors.leftMargin: Style.space(12)
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.filterText ? (root.filterText.startsWith(">") ? "󰅂" : "󰍉") : (root.activeMenu === "bookmarks" ? "󰃃" : (root.activeMenu === "apps" ? "󰀻" : "󰍉"))
+            color: root.filterText ? Theme.accent : Theme.textSecondary
+            opacity: root.filterText ? 1.0 : 0.6
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.iconLarge
+            scale: 1.0
+
+            NumberAnimation on scale {
+              id: searchIconBounce
+              from: 0.65
+              to: 1.0
+              duration: Motion.standard
+              easing.type: Motion.easeExpressive
+              easing.overshoot: Motion.springOvershoot
+            }
+          }
+
+          Item {
+            id: searchInputArea
+            anchors.left: searchIconText.right
+            anchors.leftMargin: Style.space(10)
             anchors.right: badgeArea.left
             anchors.rightMargin: Style.space(8)
             anchors.verticalCenter: parent.verticalCenter
-            spacing: Style.space(10)
+            height: parent.height
+            clip: true
 
-            Text {
-              id: searchIconText
+            Row {
+              anchors.left: parent.left
               anchors.verticalCenter: parent.verticalCenter
-              text: root.filterText ? (root.filterText.startsWith(">") ? "󰅂" : "󰍉") : (root.activeMenu === "bookmarks" ? "󰃃" : (root.activeMenu === "apps" ? "󰀻" : "󰍉"))
-              color: root.filterText ? Theme.accent : Theme.textSecondary
-              opacity: root.filterText ? 1.0 : 0.6
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.iconLarge
-              scale: 1.0
+              spacing: Style.space(2)
 
-              NumberAnimation on scale {
-                id: searchIconBounce
-                from: 0.65
-                to: 1.0
-                duration: Motion.standard
-                easing.type: Motion.easeExpressive
-                easing.overshoot: Motion.springOvershoot
+              Text {
+                id: headerPromptText
+                text: root.filterText || (root.dmenuActive ? (root.dmenuPrompt + "…") : (root.activeMenu !== "root" ? "Type to search…" : "Search commands or type >…"))
+                color: Theme.textPrimary
+                opacity: root.filterText ? 1.0 : 0.45
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.heading
+                font.weight: root.filterText ? Font.Medium : Font.Normal
+                width: Math.min(implicitWidth, searchInputArea.width - cursorBlink.width - Style.space(4))
+                elide: Text.ElideRight
               }
-            }
 
-            Item {
-              height: parent.height
-              width: parent.width - Style.space(34)
-              anchors.verticalCenter: parent.verticalCenter
-
-              Row {
+              Rectangle {
+                id: cursorBlink
+                width: Style.space(2)
+                height: Style.font.heading + Style.space(2)
+                color: Theme.accent
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: Style.space(2)
-
-                Text {
-                  id: headerPromptText
-                  text: root.filterText || (root.dmenuActive ? (root.dmenuPrompt + "…") : ((root.item(root.activeMenu) ? (root.item(root.activeMenu).title || root.item(root.activeMenu).label) : "Search commands or type >") + "…"))
-                  color: Theme.textPrimary
-                  opacity: root.filterText ? 1.0 : 0.45
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.heading
-                  font.weight: root.filterText ? Font.Medium : Font.Normal
-                  elide: Text.ElideRight
-                }
-
-                Rectangle {
-                  id: cursorBlink
-                  width: Style.space(2)
-                  height: Style.font.heading + Style.space(2)
-                  color: Theme.accent
-                  anchors.verticalCenter: parent.verticalCenter
-                  visible: root.opened
-                  Timer {
-                    id: cursorTimer
-                    interval: 530
-                    repeat: true
-                    running: root.opened
-                    onTriggered: cursorBlink.visible = !cursorBlink.visible
-                  }
+                visible: root.opened
+                Timer {
+                  id: cursorTimer
+                  interval: 530
+                  repeat: true
+                  running: root.opened
+                  onTriggered: cursorBlink.visible = !cursorBlink.visible
                 }
               }
             }
@@ -1536,7 +1752,7 @@ Item {
               id: breadcrumbBadge
               visible: root.activeMenu !== "root" && !root.dmenuActive
               height: Style.space(22)
-              width: breadcrumbText.implicitWidth + Style.space(14)
+              width: Math.min(breadcrumbText.implicitWidth + Style.space(14), Style.space(200))
               radius: Style.space(4)
               color: Theme.accentSoft
               border.width: 1
@@ -1556,11 +1772,14 @@ Item {
               Text {
                 id: breadcrumbText
                 anchors.centerIn: parent
+                width: parent.width - Style.space(14)
                 text: (root.item(root.activeMenu) ? root.item(root.activeMenu).label : root.activeMenu)
                 color: Theme.accent
                 font.family: root.fontFamily
                 font.pixelSize: Style.font.caption
                 font.weight: Font.DemiBold
+                elide: Text.ElideRight
+                horizontalAlignment: Text.AlignHCenter
               }
             }
 
@@ -1577,7 +1796,7 @@ Item {
               Text {
                 id: countText
                 anchors.centerIn: parent
-                text: displayModel.count + " found"
+                text: (root.totalMatchCount > 0 ? root.totalMatchCount : displayModel.count) + " found"
                 color: Theme.textSecondary
                 font.family: root.fontFamily
                 font.pixelSize: Style.font.caption
@@ -1594,7 +1813,7 @@ Item {
           width: parent.width
           readonly property int deckHeight: root.contextDeckContentHeight
           height: root.showContextDeck ? deckHeight : 0
-          visible: root.showContextDeck || opacity > 0
+          visible: root.showContextDeck || height > 0 || opacity > 0
           opacity: root.showContextDeck ? 1.0 : 0.0
           spacing: Style.space(8)
           clip: true
@@ -1869,11 +2088,11 @@ Item {
             }
           }
 
-          // 3. FREQUENT APPS / WORKSTATION QUICK LAUNCH DECK (3x2 Grid)
+          // 3. Apps and capture controls (3x3 grid)
           Grid {
             id: quickTilesGrid
             width: parent.width
-            height: Style.space(38) * 2 + spacing
+            height: Style.space(38) * 3 + spacing * 2
             columns: 3
             spacing: Style.space(6)
 
@@ -1884,7 +2103,10 @@ Item {
                 { label: "AI Deck", icon: "󰚩", action: "omarchy-agent" },
                 { label: "Editor", icon: "󰨞", action: "omarchy-launch-editor" },
                 { label: "Files", icon: "󰉋", action: "omarchy-launch-file-manager" },
-                { label: "Themes", icon: "󰏘", action: "omarchy-theme-picker" }
+                { label: "Themes", icon: "󰏘", action: "omarchy-theme-picker" },
+                { label: "Screenshot", icon: "", route: "trigger.capture.screenshot" },
+                { label: "Record", icon: "", route: "trigger.capture.screenrecord" },
+                { label: "Tools", icon: "󱓞", route: "trigger" }
               ]
 
               delegate: Rectangle {
@@ -1966,7 +2188,13 @@ Item {
             cacheBuffer: root.baseRowHeight * 6
             spacing: root.rowSpacing
             boundsBehavior: Flickable.StopAtBounds
-            currentIndex: root.selectedIndex
+            currentIndex: displayModel.count > 0 ? root.selectedIndex : -1
+
+            Binding {
+              target: resultList
+              property: "currentIndex"
+              value: displayModel.count > 0 ? root.selectedIndex : -1
+            }
 
             highlightFollowsCurrentItem: false
             highlight: Item {
@@ -1977,10 +2205,37 @@ Item {
 
               property bool suppressAnim: false
               property int previousSelIndex: root.selectedIndex
+              property real lastValidY: 0
+              property real lastValidH: root.baseRowHeight
+
+              function suppressFor(ms) {
+                liquidCapsule.suppressAnim = true
+                capsuleUnsuppressTimer.interval = Math.max(16, ms || 60)
+                capsuleUnsuppressTimer.restart()
+              }
+
+              Timer {
+                id: capsuleUnsuppressTimer
+                interval: 60
+                repeat: false
+                onTriggered: liquidCapsule.suppressAnim = false
+              }
 
               readonly property var curItem: resultList.currentItem
-              readonly property real targetY: curItem ? curItem.y : (root.selectedIndex * (root.baseRowHeight + root.rowSpacing))
-              readonly property real targetH: curItem ? curItem.height : root.baseRowHeight
+              readonly property real targetY: {
+                if (curItem) return curItem.y
+                if (displayModel.count > 0 && root.selectedIndex >= 0) return root.rowYForIndex(root.selectedIndex)
+                return liquidCapsule.lastValidY
+              }
+              readonly property real targetH: {
+                if (curItem) return curItem.height
+                if (root.currentRows && root.selectedIndex >= 0 && root.selectedIndex < root.currentRows.length)
+                  return root.rowHeightForDetail(root.currentRows[root.selectedIndex].detail)
+                return liquidCapsule.lastValidH
+              }
+
+              onTargetYChanged: if (curItem || (displayModel.count > 0 && root.selectedIndex >= 0)) liquidCapsule.lastValidY = targetY
+              onTargetHChanged: if (curItem || (displayModel.count > 0 && root.selectedIndex >= 0)) liquidCapsule.lastValidH = targetH
 
               y: targetY
               height: targetH
@@ -2005,14 +2260,14 @@ Item {
               Connections {
                 target: root
                 function onActiveMenuChanged() {
-                  liquidCapsule.suppressAnim = true
-                  Qt.callLater(function() { liquidCapsule.suppressAnim = false })
+                  liquidCapsule.suppressFor(90)
                 }
                 function onOpenedChanged() {
                   if (!root.opened) {
                     liquidCapsule.suppressAnim = true
+                    capsuleUnsuppressTimer.stop()
                   } else {
-                    Qt.callLater(function() { liquidCapsule.suppressAnim = false })
+                    liquidCapsule.suppressFor(90)
                   }
                 }
                 function onSelectedIndexChanged() {
@@ -2120,6 +2375,15 @@ Item {
               readonly property bool hasCursor: root.cursorActive && row.index === root.selectedIndex
               readonly property bool isApp: row.kind === "app"
               readonly property bool hasIcon: row.icon.length > 0 || row.isApp
+              property bool reusedSuppressAnim: false
+
+              ListView.onPooled: {
+                row.reusedSuppressAnim = true
+              }
+              ListView.onReused: {
+                row.reusedSuppressAnim = true
+                Qt.callLater(function() { row.reusedSuppressAnim = false })
+              }
 
               width: ListView.view.width
               height: root.rowHeightForDetail(row.detail)
@@ -2129,7 +2393,7 @@ Item {
 
               Text {
                 id: iconText
-                visible: row.hasIcon && !row.isApp
+                visible: row.hasIcon && !row.isApp && !row.icon.startsWith("svg:")
                 text: row.icon
                 color: row.hasCursor ? Theme.accent : Theme.textSecondary
                 font.family: row.iconFont.length > 0 ? row.iconFont : root.fontFamily
@@ -2141,12 +2405,31 @@ Item {
                 anchors.leftMargin: root.rowReservedBorderLeft + Style.space(8)
                 y: contentColumn.y + labelText.y + (labelText.height - height) / 2
 
-                Behavior on color { ColorAnimation { duration: Motion.micro } }
+                Behavior on color { enabled: !row.reusedSuppressAnim; ColorAnimation { duration: Motion.micro } }
+              }
+
+              Image {
+                visible: row.icon.startsWith("svg:")
+                source: visible && /^svg:[a-z0-9-]+$/.test(row.icon)
+                  ? (Quickshell.env("HOME") || "") + "/.config/omarchy/icons/ui/" + row.icon.slice(4) + ".svg" : ""
+                fillMode: Image.PreserveAspectFit
+                width: Style.font.iconLarge
+                height: width
+                sourceSize.width: Math.ceil(width * Screen.devicePixelRatio)
+                sourceSize.height: Math.ceil(height * Screen.devicePixelRatio)
+                anchors.horizontalCenter: iconText.horizontalCenter
+                y: contentColumn.y + labelText.y + (labelText.height - height) / 2
+                layer.enabled: source.toString().length > 0
+                layer.effect: MultiEffect {
+                  autoPaddingEnabled: false
+                  colorization: 1
+                  colorizationColor: row.hasCursor ? Theme.accent : Theme.textSecondary
+                }
               }
 
               Image {
                 id: appIconImage
-                visible: row.isApp
+                visible: row.isApp && !row.reusedSuppressAnim
                 width: Style.font.iconLarge
                 height: Style.font.iconLarge
                 fillMode: Image.PreserveAspectFit
@@ -2178,13 +2461,13 @@ Item {
                   font.weight: row.hasCursor ? Font.DemiBold : Font.Medium
                   elide: Text.ElideRight
 
-                  Behavior on color { ColorAnimation { duration: Motion.micro } }
+                  Behavior on color { enabled: !row.reusedSuppressAnim; ColorAnimation { duration: Motion.micro } }
                 }
 
                 Text {
                   width: parent.width
                   text: row.detail
-                  visible: row.detail.length > 0 && (root.filterText.length > 0 || row.kind === "dmenu" || root.activeMenu === "bookmarks" || true)
+                  visible: row.detail.length > 0
                   color: row.hasCursor ? Theme.textSecondary : Theme.textMuted
                   font.family: root.fontFamily
                   font.pixelSize: Style.font.bodySmall
@@ -2381,11 +2664,6 @@ Item {
             }
             Text { text: "Close"; color: Theme.textMuted; font.pixelSize: Style.font.caption; font.family: root.fontFamily; anchors.verticalCenter: parent.verticalCenter }
           }
-        }
-
-        Item {
-          width: parent.width
-          height: 0
         }
       }
     }
